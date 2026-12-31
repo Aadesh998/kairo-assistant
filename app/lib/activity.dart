@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'main.dart';
@@ -23,6 +26,13 @@ class ActivityPage extends StatelessWidget {
   String _chat(String id) {
     final s = model.sessions.where((s) => s.id == id).firstOrNull;
     return s == null ? 'Unknown chat' : titleOf(s);
+  }
+
+  Future<void> _send() async {
+    for (final f in await openFiles()) {
+      if (!await attempt(() => model.api.call('POST', '/api/send', {'path': f.path}, const Duration(minutes: 10)))) return;
+      say('Sent ${f.name} to your phone');
+    }
   }
 
   Widget _open(String session) => model.sessions.any((s) => s.id == session)
@@ -66,6 +76,7 @@ class ActivityPage extends StatelessWidget {
         Section(
           'Files',
           note: files.isEmpty ? '' : 'Last ${files.length}',
+          actions: [if (Platform.isLinux) TextButton(onPressed: _send, child: const Text('Send to phone'))],
           children: [
             if (files.isEmpty) quiet(context, 'Files you attach, and files Kairo sends to your phone, are listed here.'),
             for (final f in files)
@@ -79,7 +90,7 @@ class ActivityPage extends StatelessWidget {
                   _ways[f['way']],
                   fileSize(f['size']),
                   _when(f['at']),
-                  if (f['opened'] != null) 'opened on the phone ${_when(f['opened'])}',
+                  if (f['opened'] != null) 'arrived on the phone ${_when(f['opened'])}',
                   if (f['session'] != '') 'in ${_chat(f['session'])}',
                 ].join(', '),
                 trailing: _open(f['session']),

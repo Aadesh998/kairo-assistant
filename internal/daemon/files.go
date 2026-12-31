@@ -150,7 +150,7 @@ func addFileRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 		writeJSON(w, map[string]any{"files": files, "commands": commands})
 	})
 
-	// Only the desktop app may use the laptop's microphone and speaker.
+	// Only the laptop itself may send its files and use its microphone and speaker.
 	local := func(run http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if fromPhone(r) {
@@ -160,6 +160,22 @@ func addFileRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 			run(w, r)
 		}
 	}
+	mux.HandleFunc("POST /api/send", local(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Path string }
+		if !readJSON(w, r, &in) {
+			return
+		}
+		if level, _ := policy.Check("send_file", map[string]any{"path": in.Path}); level == policy.Never || !filepath.IsAbs(in.Path) {
+			http.Error(w, "This file is protected.", http.StatusForbidden)
+			return
+		}
+		how, err := a.SendFile(r.Context(), in.Path, "")
+		if err != nil {
+			http.Error(w, "Could not send it: "+err.Error(), http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, map[string]string{"how": how})
+	}))
 	var mic sync.Mutex
 	mux.HandleFunc("POST /api/listen", local(func(w http.ResponseWriter, r *http.Request) {
 		if a.Voice != nil && a.Voice.Awake() || !mic.TryLock() {

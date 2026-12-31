@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'main.dart';
 import 'model.dart';
+import 'settings.dart';
 
 /// Chats that did not start in the app, with names that say what they are.
 const placeNames = {
@@ -145,7 +146,8 @@ class Sidebar extends StatelessWidget {
                     Expanded(
                       child: Text(model.error == null ? 'Connected' : 'Not connected', style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
                     ),
-                    if (onUnpair != null) IconButton(tooltip: 'Disconnect this phone', onPressed: onUnpair, icon: const Icon(Icons.logout, size: 18)),
+                    if (onUnpair != null)
+                      IconButton(tooltip: 'Settings', onPressed: () => showSettings(context, onUnpair!), icon: const Icon(Icons.settings_outlined, size: 18)),
                   ],
                 ),
               ),

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
@@ -28,6 +29,16 @@ Future<void> speak(Api api, String text) async {
   } else {
     await api.call('POST', '/api/speak', {'text': text}, const Duration(minutes: 30));
   }
+}
+
+/// Whether files from the laptop come to this app; AlertService.kt reads it too.
+const _receive = 'receive_files';
+
+Future<bool> receivesFiles() async => (await SharedPreferences.getInstance()).getBool(_receive) ?? true;
+
+Future<void> setReceivesFiles(bool on) async {
+  await (await SharedPreferences.getInstance()).setBool(_receive, on);
+  await const MethodChannel('kairo/alerts').invokeMethod('files');
 }
 
 Future<void> openFile(Api api, FileInfo f) async {

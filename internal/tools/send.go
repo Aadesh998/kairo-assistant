@@ -11,7 +11,7 @@ func fileSendTools(send func(ctx context.Context, path, caption string) (string,
 	return []Tool{
 		{
 			Name:        "send_file",
-			Description: "Send a file from this computer to the owner's phone (Telegram/Slack). Files over 50 MB are uploaded to the owner's own Google Drive and the link is sent instead.",
+			Description: "Send a file from this computer to the owner's phone, any type and size. It goes to the Kairo app, or to Telegram/Slack while the app does not take files. There, files over 50 MB go as a Google Drive link.",
 			Params: map[string]any{
 				"path":    prop("string", "File path, ~ allowed"),
 				"caption": prop("string", "Short message to go with the file"),

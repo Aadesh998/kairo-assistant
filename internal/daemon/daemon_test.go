@@ -661,3 +661,76 @@ func TestFilesAndCommandLog(t *testing.T) {
 		}
 	}
 }
+
+func TestFilesGoToThePhoneApp(t *testing.T) {
+	f := setup(t)
+	srv := httptest.NewServer(remoteHandler(f.Store, routes(context.Background(), f.App)))
+	defer srv.Close()
+	f.Store.AddDevice("phone", "good")
+	local := routes(context.Background(), f.App)
+	f.file("app.apk", "PK")
+	apk := filepath.Join(f.dir, "app.apk")
+	send := func(path string) int {
+		code, _ := post(t, local, "POST", "/api/send", `{"path":"`+path+`"}`, false)
+		return code
+	}
+	type line struct {
+		Files []struct {
+			ID   int64
+			Name string
+		}
+		LastFile int64 `json:"last_file"`
+	}
+	listen := func(query string) (func() line, func()) {
+		req, _ := http.NewRequest("GET", srv.URL+"/api/alerts"+query, nil)
+		req.Header.Set("Authorization", "Bearer good")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dec := json.NewDecoder(resp.Body)
+		return func() (l line) { dec.Decode(&l); return }, func() { resp.Body.Close() }
+	}
+
+	// No phone takes files and no channel is on. A Telegram file is only logged.
+	if send(apk) != 502 {
+		t.Error("sent to nobody")
+	}
+	f.Store.AddFile(store.File{Way: store.ToPhone, Name: "old", Path: apk})
+
+	next, hangUp := listen("?files")
+	if l := next(); len(l.Files) != 0 || l.LastFile != 1 {
+		t.Errorf("first line = %+v", l)
+	}
+	waitFor(t, f.PhoneTakesFiles)
+	if send(apk) != 200 {
+		t.Error("the app was not used")
+	}
+	got := next()
+	if len(got.Files) != 1 || got.Files[0].Name != "app.apk" || got.LastFile != 2 {
+		t.Fatalf("file = %+v", got)
+	}
+	if code, body := post(t, local, "GET", fmt.Sprintf("/api/files/%d", got.Files[0].ID), "", true); code != 200 || body != "PK" {
+		t.Errorf("download = %d %q", code, body)
+	}
+	if send(os.Getenv("HOME")+"/.ssh/id_ed25519") != 403 {
+		t.Error("a protected file was sent")
+	}
+	if code, _ := post(t, local, "POST", "/api/send", `{"path":"`+apk+`"}`, true); code != 403 {
+		t.Errorf("the phone picked a laptop file: %d", code)
+	}
+	hangUp()
+
+	// A file the phone missed comes when it is back, once.
+	send(apk)
+	next, hangUp = listen("?files=2")
+	if l := next(); len(l.Files) != 1 || l.LastFile != 3 {
+		t.Errorf("missed file = %+v", l)
+	}
+	hangUp()
+	// With the setting off, files go the old way.
+	next, hangUp = listen("")
+	defer hangUp()
+	next()
+	waitFor(t, func() bool { return !f.PhoneTakesFiles() })
+}

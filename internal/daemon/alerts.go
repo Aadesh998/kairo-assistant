@@ -23,7 +23,8 @@ const alertBeat = time.Minute
 
 // streamAlerts keeps a phone up to date in the background. Every line is the
 // whole picture: new alerts since the last line and the questions still open.
-// Without ?after it starts from now.
+// Without ?after it starts from now, and so do the files with an empty ?files.
+// Without ?files the phone does not want them.
 func streamAlerts(ctx context.Context, a *app.App) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		events, unsubscribe := a.Events.Subscribe()
@@ -31,6 +32,11 @@ func streamAlerts(ctx context.Context, a *app.App) http.HandlerFunc {
 		last, err := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 		if newest := a.Store.LastAlert(); err != nil || last > newest {
 			last = newest
+		}
+		takes := r.URL.Query().Has("files")
+		lastFile, err := strconv.ParseInt(r.URL.Query().Get("files"), 10, 64)
+		if newest := a.Store.LastFile(); err != nil || lastFile > newest {
+			lastFile = newest
 		}
 		rings, sent := r.URL.Query().Has("rings"), ""
 		beat := time.NewTicker(alertBeat)
@@ -49,6 +55,18 @@ func streamAlerts(ctx context.Context, a *app.App) http.HandlerFunc {
 				questions = append(questions, question{q.ID, q.Session, q.Question})
 			}
 			line := map[string]any{"last": last, "alerts": alerts, "approvals": questions}
+			if takes {
+				files := []map[string]any{}
+				list, err := a.Store.FilesForPhone(lastFile)
+				if err != nil {
+					a.Store.Log("error", "files for the phone: "+err.Error())
+				}
+				for _, f := range list {
+					files = append(files, map[string]any{"id": f.ID, "name": f.Name})
+					lastFile = f.ID
+				}
+				line["files"], line["last_file"] = files, lastFile
+			}
 			var plan string
 			if rings {
 				list := reminders(a, time.Now())
@@ -60,6 +78,7 @@ func streamAlerts(ctx context.Context, a *app.App) http.HandlerFunc {
 			if json.NewEncoder(w).Encode(line) != nil {
 				return
 			}
+			a.PhoneListens(takes)
 			if sent = plan; rings {
 				a.PhoneHasReminders()
 			}
@@ -69,7 +88,7 @@ func streamAlerts(ctx context.Context, a *app.App) http.HandlerFunc {
 				case <-beat.C:
 					changed = true
 				case e := <-events:
-					changed = e.Kind == "alert" || e.Kind == "approvals" || e.Kind == "today"
+					changed = e.Kind == "alert" || e.Kind == "approvals" || e.Kind == "today" || e.Kind == "file" && takes
 				case <-r.Context().Done():
 					return
 				case <-ctx.Done():

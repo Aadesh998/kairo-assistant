@@ -46,6 +46,10 @@ class AlertService : Service() {
             return Pair(saved.getString("flutter.address", null) ?: return null, saved.getString("flutter.token", null) ?: return null)
         }
 
+        /** The switch in the app's settings, on unless the owner turned it off. */
+        private fun takesFiles(context: Context) =
+            context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).getBoolean("flutter.receive_files", true)
+
         fun start(context: Context) {
             if (account(context) == null) return
             try {
@@ -58,7 +62,7 @@ class AlertService : Service() {
         fun stop(context: Context) {
             context.stopService(Intent(context, AlertService::class.java))
             context.getSystemService(NotificationManager::class.java).cancelAll()
-            prefs(context).edit().remove("last").apply()
+            prefs(context).edit().remove("last").remove("last_file").apply()
             Reminders.clear(context)
         }
 
@@ -102,7 +106,7 @@ class AlertService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannels(this)
-        startForeground(1, notification(this, STATUS, "Kairo", "Listening for alerts", "").setOngoing(true).build())
+        startForeground(1, notification(this, STATUS, "Kairo", "Connected for alerts and files", "").setOngoing(true).build())
         running = this
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         thread(name = "kairo-alerts") { watch() }
@@ -128,7 +132,11 @@ class AlertService : Service() {
             val (address, token) = account(this) ?: return stopSelf()
             try {
                 val last = prefs(this).getLong("last", -1)
-                val url = URL("http://$address/api/alerts?rings" + if (last < 0) "" else "&after=$last")
+                val lastFile = prefs(this).getLong("last_file", -1)
+                val url = URL(
+                    "http://$address/api/alerts?rings" + (if (last < 0) "" else "&after=$last") +
+                        if (!takesFiles(this)) "" else if (lastFile < 0) "&files" else "&files=$lastFile",
+                )
                 val http = url.openConnection(Proxy.NO_PROXY) as HttpURLConnection
                 connection = http
                 http.connectTimeout = 15_000
@@ -137,7 +145,9 @@ class AlertService : Service() {
                 if (http.responseCode == 401) return stopSelf() // no longer paired
                 http.inputStream.bufferedReader().use { lines ->
                     while (!stopped) {
-                        show(JSONObject(lines.readLine() ?: break))
+                        val state = JSONObject(lines.readLine() ?: break)
+                        show(state)
+                        fetch(state, address, token)
                         pause = 5
                     }
                 }
@@ -152,6 +162,29 @@ class AlertService : Service() {
             if (!stopped) retry.tryAcquire(pause, TimeUnit.SECONDS)
             pause = (pause * 2).coerceAtMost(300)
         }
+    }
+
+    /** Connects again, to tell Kairo about a changed setting. */
+    fun reconnect() {
+        thread {
+            connection?.disconnect()
+            Thread.sleep(500) // until the old connection has ended
+            retry.release()
+        }
+    }
+
+    private fun fetch(state: JSONObject, address: String, token: String) {
+        val files = state.optJSONArray("files") ?: return
+        for (i in 0 until files.length()) {
+            val f = files.getJSONObject(i)
+            try {
+                Downloads.start(this, "http://$address/api/files/${f.getLong("id")}", token, f.getString("name"))
+            } catch (e: RuntimeException) { // the downloader is turned off, or the name is not allowed
+                Log.w("Kairo", "file not fetched", e)
+                manager.notify("file ${f.getLong("id")}", 2, notification(this, UPDATES, "Could not receive ${f.getString("name")}", "Open its chat in Kairo to try again.", "").build())
+            }
+        }
+        prefs(this).edit().putLong("last_file", state.getLong("last_file")).apply()
     }
 
     private fun show(state: JSONObject) {

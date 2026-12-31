@@ -9,6 +9,8 @@ const (
 	OnLaptop  = "laptop" // attached in the desktop app
 )
 
+const ViaApp = "app"
+
 // File is a file in a chat, and its line in the transfer log.
 type File struct {
 	ID       int64
@@ -20,14 +22,15 @@ type File struct {
 	Path     string
 	Kind     string // image, pdf, audio or file
 	Size     int64
-	OpenedAt time.Time // when the phone first opened it
+	OpenedAt time.Time // when the phone first fetched it
+	Via      string    // ViaApp when the phone app fetches it by itself
 }
 
-const fileColumns = `id, at, session, message, way, name, path, kind, size, opened_at`
+const fileColumns = `id, at, session, message, way, name, path, kind, size, opened_at, via`
 
 func (s *Store) AddFile(f File) (int64, error) {
-	res, err := s.db.Exec(`INSERT INTO files (at, session, message, way, name, path, kind, size) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		now(), f.Session, f.Message, f.Way, f.Name, f.Path, f.Kind, f.Size)
+	res, err := s.db.Exec(`INSERT INTO files (at, session, message, way, name, path, kind, size, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		now(), f.Session, f.Message, f.Way, f.Name, f.Path, f.Kind, f.Size, f.Via)
 	if err != nil {
 		return 0, err
 	}
@@ -44,6 +47,16 @@ func (s *Store) File(id int64) (File, error) {
 
 func (s *Store) Files(limit int) ([]File, error) {
 	return s.queryFiles(`SELECT `+fileColumns+` FROM files ORDER BY id DESC LIMIT ?`, limit)
+}
+
+// FilesForPhone are the files after id that the phone app should fetch.
+func (s *Store) FilesForPhone(id int64) ([]File, error) {
+	return s.queryFiles(`SELECT `+fileColumns+` FROM files WHERE id > ? AND way = ? AND via = ? ORDER BY id`, id, ToPhone, ViaApp)
+}
+
+func (s *Store) LastFile() (id int64) {
+	s.db.QueryRow(`SELECT coalesce(max(seq), 0) FROM sqlite_sequence WHERE name = 'files'`).Scan(&id)
+	return id
 }
 
 // SessionFiles are the files of one chat by message.
@@ -80,7 +93,7 @@ func (s *Store) queryFiles(query string, args ...any) ([]File, error) {
 	for rows.Next() {
 		var f File
 		var at, opened string
-		if err := rows.Scan(&f.ID, &at, &f.Session, &f.Message, &f.Way, &f.Name, &f.Path, &f.Kind, &f.Size, &opened); err != nil {
+		if err := rows.Scan(&f.ID, &at, &f.Session, &f.Message, &f.Way, &f.Name, &f.Path, &f.Kind, &f.Size, &opened, &f.Via); err != nil {
 			return nil, err
 		}
 		f.At, f.OpenedAt = parseTime(at), parseTime(opened)

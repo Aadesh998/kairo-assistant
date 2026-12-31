@@ -39,6 +39,7 @@ func Open() (*Store, error) {
 		"scheduled ADD COLUMN session", // the chat it was asked in
 		"messages ADD COLUMN reason",   // set when Kairo started the request itself
 		"messages ADD COLUMN actions",  // what Kairo did for a reply, as JSON
+		"files ADD COLUMN via",         // app when the phone app fetches it by itself
 	} {
 		if _, err := db.Exec(`ALTER TABLE ` + column + ` TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return nil, err

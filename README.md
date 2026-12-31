@@ -42,7 +42,7 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
 | **Notifications** | The orb pops up with the message, Kairo says it, and it's also sent to the phone app, Telegram, Slack or WhatsApp. Quiet hours are respected. |
 | **Delegation** | Kairo never writes code itself. Coding tasks go to Claude Code (or Codex) in the background, and you get the result when it finishes. |
 | **Phone control** | Message Kairo on Telegram. Your PC does the work and the reply comes back to your phone, with approval buttons. |
-| **Send files** | "Send me the latest APK": files up to 50 MB arrive in Telegram or Slack. Bigger files are uploaded to your own Google Drive and the link is sent. Protected files are never sent. |
+| **Send files** | "Send me the latest APK": any file, of any size, is saved to Downloads by the phone app. If the app is offline or its setting is off, files go to Telegram or Slack instead, with a Google Drive link above 50 MB. Protected files are never sent. |
 | **Desktop and phone apps** | The same sessions, history and live progress on both, with approvals, stop, and a Claude / Codex switch. See [Desktop and phone apps](#desktop-and-phone-apps). |
 | **Memory and learning** | Remembers facts about you and learns from your approvals, corrections and 👍/👎. After enough approvals it stops asking for routine actions. |
 | **Fast decisions** | Uses Jev (TypeSafe AI) for quick typed decisions, such as whether a mail is important or a sentence is a fact to remember, and falls back to Claude without it. |
@@ -223,7 +223,9 @@ To connect the phone:
 
 **Learned** lists everything Kairo learned, to change or forget. **Activity** shows which chats are working now, every file between phone and laptop, and every command with its chat and result. Something scheduled from a chat runs in that chat.
 
-The phone app notifies you even when it's closed: questions that need your OK, replies to requests you sent from the phone, and everything Kairo sends to Telegram. Tap one to open its chat. Allow notifications and "always run in background" when Android asks. The phone listens to your computer directly over Tailscale, without Google's push service, so Android keeps a small "Listening for alerts" entry. Alerts missed while the phone was offline arrive when it reconnects (the latest 20, up to a week old).
+**Files from the laptop** arrive in the phone app by themselves and are saved to Downloads; tap the notification to open or install them. Ask Kairo in a chat, press **Send to phone** on the desktop Activity page, or run `kairo send <file>`. To get them in Telegram instead, turn off **Receive files here** in the phone app's Settings (the gear at the bottom of the menu).
+
+The phone app notifies you even when it's closed: questions that need your OK, replies to requests you sent from the phone, and everything Kairo sends to Telegram. Tap one to open its chat. Allow notifications and "always run in background" when Android asks. The phone listens to your computer directly over Tailscale, without Google's push service, so Android keeps a small "Connected for alerts and files" entry. Alerts missed while the phone was offline arrive when it reconnects (the latest 20, up to a week old).
 
 Kairo listens on its Tailscale address only, and only paired devices get in. For a lost phone: `kairo pair ls`, then `kairo pair remove <id>`.
 
@@ -264,6 +266,7 @@ kairo activity -t -f    # everything it did today, live
 | `kairo sleep` / `kairo cancel` | Stop everything now: current task, meeting joins, orb |
 | `kairo mic` | Test the microphone: speak and see what was heard |
 | `kairo activity [-t] [-n N] [-f]` | Activity log (today, count, follow) |
+| `kairo send <file>...` | Send files to your phone |
 | `kairo pair` / `ls` / `remove <id>` | Pair the phone app, list or remove devices |
 | `kairo tasks add "<title>" --due <when>` / `ls` / `done <id>` | Tasks and reminders (`--due` accepts `17:00`, `2026-11-01 10:00` or `30m`) |
 | `kairo schedule join <url> <time>` / `ls` / `cancel <id>` | Join a meeting at a set time |

@@ -2,19 +2,16 @@ package dev.kairo.kairo_app
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.DownloadManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -33,6 +30,10 @@ class MainActivity : FlutterActivity() {
                         start()
                         result.success(takeSession(intent))
                     }
+                    "files" -> {
+                        AlertService.running?.reconnect()
+                        result.success(null)
+                    }
                     "stop" -> {
                         AlertService.stop(this@MainActivity)
                         result.success(null)
@@ -46,7 +47,7 @@ class MainActivity : FlutterActivity() {
                 "listen" -> listen(result)
                 "speak" -> speak(call.arguments as String, result)
                 "download" -> {
-                    download(call.argument("url")!!, call.argument("token")!!, call.argument("name")!!)
+                    Downloads.start(this, call.argument("url")!!, call.argument("token")!!, call.argument("name")!!)
                     result.success(null)
                 }
                 else -> result.notImplemented()
@@ -97,20 +98,6 @@ class MainActivity : FlutterActivity() {
             parts.forEachIndexed { i, part -> engine.speak(part, TextToSpeech.QUEUE_ADD, null, "$i") }
         }
         voice = engine
-    }
-
-    private fun download(url: String, token: String, name: String) {
-        val request = DownloadManager.Request(Uri.parse(url))
-            .addRequestHeader("Authorization", "Bearer $token")
-            .setTitle(name)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.').lowercase())?.let { request.setMimeType(it) }
-        if (Build.VERSION.SDK_INT >= 29) {
-            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-        } else {
-            request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name)
-        }
-        getSystemService(DownloadManager::class.java).enqueue(request)
     }
 
     override fun onDestroy() {
