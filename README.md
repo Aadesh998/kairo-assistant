@@ -216,7 +216,7 @@ To connect the phone:
 - The phone keeps the next two days of health, task and meeting reminders and rings by itself, so they arrive while the computer is off.
 
 **In a chat** (desktop and phone):
-- **+** attaches images, PDFs and audio, up to 100 MB each. Claude sees the image, reads the PDF, or gets a transcript of the audio. Uploads stay in `~/.kairo/files`.
+- **+** attaches any file, up to 2 GB each. Claude sees an image, reads a PDF or text file, or gets a transcript of audio. Files from the phone are saved in `~/Downloads/Kairo` on the laptop; files attached on the laptop are copied to `~/.kairo/files`.
 - **Mic** turns your speech into text in the message box, so you can fix it before sending. The reply is then read out loud. Claude Code's own `/voice` cannot be used here: it only works inside its terminal.
 - **👍 / 👎** teach Kairo how you want it to work. A 👎 becomes one preference; a 👍 only when it shows a clear one. The newest 20 go with every request, on Claude and Codex. Tap again to undo. Praise never gives permission: only Allow and Deny do that. "You should have asked me first" makes Kairo ask again.
 - The pencil next to a chat's name renames it.

@@ -267,7 +267,7 @@ func attached(files []store.File) string {
 	if len(files) == 0 {
 		return ""
 	}
-	text := "\n\nAttached files, open them with read_file:"
+	text := "\n\nAttached files, already saved on this computer. Open them with read_file if the request needs it. Without a request, only say what arrived and where. Never run or install one unless asked:"
 	for _, f := range files {
 		text += "\n- " + f.Name + " (" + f.Kind + "): " + f.Path
 	}

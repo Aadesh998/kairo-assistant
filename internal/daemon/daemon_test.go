@@ -604,8 +604,21 @@ func TestFeedback(t *testing.T) {
 func TestFilesAndCommandLog(t *testing.T) {
 	f := setup(t)
 	h := routes(context.Background(), f.App)
-	if code, _ := post(t, h, "POST", "/api/files?name=run.sh", "x", true); code != 415 {
-		t.Errorf("a script was accepted: %d", code)
+	home := t.TempDir()
+	t.Setenv("HOME", home) // phone files go to its Downloads
+	// Any file is taken, and none replaces another.
+	for _, text := range []string{"one", "two"} {
+		if code, out := post(t, h, "POST", "/api/files?name=app.apk", text, true); code != 200 || !strings.Contains(out, `"kind":"file"`) {
+			t.Errorf("any file = %d %s", code, out)
+		}
+	}
+	for name, text := range map[string]string{"app.apk": "one", "app (1).apk": "two"} {
+		if data, _ := os.ReadFile(filepath.Join(home, "Downloads/Kairo", name)); string(data) != text {
+			t.Errorf("%s = %q", name, data)
+		}
+	}
+	if code, out := post(t, h, "POST", "/api/files?name=..", "x", true); code != 200 || !strings.Contains(out, `"name":"file"`) {
+		t.Errorf("a file without a name = %d %s", code, out)
 	}
 	if code, _ := post(t, h, "POST", "/api/files?name=a.png", "", true); code != 400 {
 		t.Errorf("an empty file was accepted: %d", code)
@@ -620,7 +633,7 @@ func TestFilesAndCommandLog(t *testing.T) {
 		t.Fatalf("upload = %d %s", code, out)
 	}
 	saved, _ := f.Store.File(file.ID)
-	if filepath.Dir(saved.Path) != filepath.Join(os.Getenv("KAIRO_HOME"), "files") {
+	if filepath.Dir(saved.Path) != filepath.Join(home, "Downloads/Kairo") {
 		t.Errorf("saved outside the folder: %s", saved.Path)
 	}
 

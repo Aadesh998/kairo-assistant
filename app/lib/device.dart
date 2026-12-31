@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -39,6 +40,24 @@ Future<bool> receivesFiles() async => (await SharedPreferences.getInstance()).ge
 Future<void> setReceivesFiles(bool on) async {
   await (await SharedPreferences.getInstance()).setBool(_receive, on);
   await const MethodChannel('kairo/alerts').invokeMethod('files');
+}
+
+/// Any files. The picker plugin would load them into memory on Android.
+Future<List<XFile>> pickFiles() async {
+  if (!Platform.isAndroid) return openFiles();
+  try {
+    return [for (final path in await _device.invokeListMethod<String>('pick') ?? []) XFile(path)];
+  } on PlatformException {
+    throw ApiError(0, 'Could not read that file. The phone may be out of space.');
+  }
+}
+
+/// Removes the phone's copies of sent files. On the laptop they are the originals.
+Future<void> dropCopies(List<XFile> files) async {
+  if (!Platform.isAndroid) return;
+  for (final f in files) {
+    await File(f.path).delete().catchError((_) => File(f.path));
+  }
 }
 
 Future<void> openFile(Api api, FileInfo f) async {

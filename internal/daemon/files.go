@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -23,7 +24,7 @@ import (
 	"kairo/internal/voice"
 )
 
-const maxUpload = 100 << 20
+const maxUpload = 2 << 30
 
 // fromPhone is true for the phone app; the desktop app needs no token.
 func fromPhone(r *http.Request) bool { return r.Header.Get("Authorization") != "" }
@@ -39,10 +40,9 @@ func fileJSON(f store.File, r *http.Request) map[string]any {
 	return out
 }
 
-// save writes an upload into folder and returns its path.
+// save writes an upload into folder under a free name and returns its path.
 func save(w http.ResponseWriter, r *http.Request, folder, name string) (path string, size int64, ok bool) {
-	os.MkdirAll(folder, 0o700)
-	f, err := os.CreateTemp(folder, "*-"+name)
+	f, err := create(folder, name)
 	if err == nil {
 		size, err = io.Copy(f, http.MaxBytesReader(w, r.Body, maxUpload))
 		err = errors.Join(err, f.Close())
@@ -56,13 +56,31 @@ func save(w http.ResponseWriter, r *http.Request, folder, name string) (path str
 	var big *http.MaxBytesError
 	switch {
 	case errors.As(err, &big):
-		http.Error(w, "This file is too big. The limit is "+strconv.Itoa(maxUpload>>20)+" MB.", http.StatusRequestEntityTooLarge)
+		http.Error(w, "This file is too big. The limit is "+strconv.Itoa(maxUpload>>30)+" GB.", http.StatusRequestEntityTooLarge)
 	case err == nil:
 		http.Error(w, "This file is empty.", http.StatusBadRequest)
 	default:
 		http.Error(w, "Could not save the file.", http.StatusInternalServerError)
 	}
 	return "", 0, false
+}
+
+// create never replaces a file: a second a.pdf becomes a (1).pdf.
+func create(folder, name string) (*os.File, error) {
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return nil, err
+	}
+	ext := filepath.Ext(name)
+	for i := 0; ; i++ {
+		free := name
+		if i > 0 {
+			free = fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(name, ext), i, ext)
+		}
+		f, err := os.OpenFile(filepath.Join(folder, free), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if !errors.Is(err, os.ErrExist) {
+			return f, err
+		}
+	}
 }
 
 // cleanName keeps a readable name that is safe inside a path and a prompt.
@@ -75,7 +93,13 @@ func cleanName(name string) string {
 	}, filepath.Base(name))
 	name = strings.TrimLeft(name, ". ")
 	ext := filepath.Ext(name)
+	if len(ext) > 20 {
+		ext = ""
+	}
 	base := []rune(strings.TrimSuffix(name, ext))
+	if len(base) == 0 {
+		base = []rune("file")
+	}
 	return string(base[:min(len(base), 60)]) + ext
 }
 
@@ -85,17 +109,13 @@ func addFileRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/files", func(w http.ResponseWriter, r *http.Request) {
 		name := cleanName(r.URL.Query().Get("name"))
 		kind := tools.FileKind(name)
-		if kind == "file" {
-			http.Error(w, "Kairo can take images, PDFs and audio.", http.StatusUnsupportedMediaType)
-			return
+		way, folder := store.OnLaptop, config.Path("files")
+		if fromPhone(r) {
+			way, folder = store.FromPhone, config.Expand("~/Downloads/Kairo") // easy to find
 		}
-		path, size, ok := save(w, r, config.Path("files"), name)
+		path, size, ok := save(w, r, folder, name)
 		if !ok {
 			return
-		}
-		way := store.OnLaptop
-		if fromPhone(r) {
-			way = store.FromPhone
 		}
 		id, err := a.Store.AddFile(store.File{Way: way, Name: name, Path: path, Kind: kind, Size: size})
 		if err != nil {

@@ -278,7 +278,8 @@ class _ReplyState extends State<Reply> {
 String kindOf(String name) => switch (name.split('.').last.toLowerCase()) {
   'png' || 'jpg' || 'jpeg' || 'webp' || 'gif' || 'bmp' || 'heic' => 'image',
   'pdf' => 'pdf',
-  _ => 'audio',
+  'mp3' || 'm4a' || 'wav' || 'ogg' || 'oga' || 'opus' || 'aac' || 'flac' || 'amr' => 'audio',
+  _ => 'file',
 };
 
 IconData fileIcon(String kind) => switch (kind) {

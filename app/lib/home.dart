@@ -40,6 +40,7 @@ class _HomeState extends State<Home> {
       await model.send(text, files: ids, aloud: aloud);
       if (busy) say('Queued. Kairo will start it after the current request.');
     }
+    await dropCopies(files);
   });
 
   @override

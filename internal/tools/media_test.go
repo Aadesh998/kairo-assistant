@@ -3,8 +3,10 @@ package tools
 import (
 	"bytes"
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"kairo/internal/config"
@@ -24,5 +26,19 @@ func TestReadImage(t *testing.T) {
 	}
 	if _, err := readMedia(context.Background(), config.Voice{}, photo+".pdf", 0); err == nil {
 		t.Error("a missing PDF gave no error")
+	}
+}
+
+func TestReadText(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a")
+	for text, want := range map[string]string{
+		"hello":                    "hello",
+		"PK\x03\x04\x00\x00":       "This is a binary file, it has no text to read.",
+		strings.Repeat("x", 30000): strings.Repeat("x", 20000) + "\n...(truncated)",
+	} {
+		os.WriteFile(path, []byte(text), 0o600)
+		if res, err := readText(path); err != nil || res.Text != want {
+			t.Errorf("read %.20q = %.60q, %v", text, res.Text, err)
+		}
 	}
 }

@@ -2,15 +2,9 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'device.dart';
 import 'main.dart';
 import 'messages.dart';
-
-/// What Kairo can read. Android goes by the type, Linux by the name.
-const _files = XTypeGroup(
-  label: 'Images, PDFs and audio',
-  mimeTypes: ['image/*', 'application/pdf', 'audio/*'],
-  extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'heic', 'pdf', 'mp3', 'm4a', 'wav', 'ogg', 'oga', 'opus', 'aac', 'flac', 'amr'],
-);
 
 const engines = {'auto': 'Auto', 'claude': 'Claude', 'codex': 'Codex'};
 const _about = {'auto': 'Claude, then Codex at its limit', 'claude': 'Always Claude', 'codex': 'Always Codex'};
@@ -42,7 +36,7 @@ class Composer extends StatefulWidget {
 class _ComposerState extends State<Composer> {
   final input = TextEditingController();
   late final focus = FocusNode(onKeyEvent: _key);
-  bool sending = false, listening = false, spoke = false;
+  bool sending = false, listening = false, spoke = false, adding = false;
   List<XFile> files = [];
 
   @override
@@ -62,7 +56,7 @@ class _ComposerState extends State<Composer> {
 
   Future<void> _send() async {
     final text = input.text.trim();
-    if (text.isEmpty && files.isEmpty || sending) return;
+    if (text.isEmpty && files.isEmpty || sending || adding) return;
     final sent = files, aloud = spoke;
     setState(() {
       sending = true;
@@ -80,8 +74,12 @@ class _ComposerState extends State<Composer> {
   }
 
   Future<void> _attach() async {
-    final picked = await openFiles(acceptedTypeGroups: [_files]);
-    if (mounted && picked.isNotEmpty) setState(() => files = [...files, ...picked]);
+    setState(() => adding = true);
+    await attempt(() async {
+      final picked = await pickFiles();
+      if (mounted) files = [...files, ...picked];
+    });
+    if (mounted) setState(() => adding = false);
   }
 
   // The words land in the box, so a misheard one can be fixed before sending.
@@ -147,22 +145,27 @@ class _ComposerState extends State<Composer> {
           const SizedBox(height: 8),
           Row(
             children: [
-              IconButton(tooltip: 'Attach images, PDFs or audio', onPressed: _attach, icon: const Icon(Icons.add, size: 22)),
+              IconButton(tooltip: 'Attach files', onPressed: adding ? null : _attach, icon: const Icon(Icons.add, size: 22)),
               IconButton(
                 tooltip: listening ? 'Listening' : 'Speak',
                 onPressed: listening ? null : _listen,
                 icon: Icon(listening ? Icons.graphic_eq : Icons.mic_none, size: 21, color: listening ? colors.primary : null),
               ),
-              if (sending || listening)
-                Flexible(
+              if (sending || listening || adding)
+                Expanded(
                   child: Text(
-                    sending ? 'Sending…' : 'Listening, stop talking to finish',
+                    sending
+                        ? 'Sending…'
+                        : adding
+                        ? 'Adding files…'
+                        : 'Listening, stop talking to finish',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
                   ),
-                ),
-              const Spacer(),
+                )
+              else
+                const Spacer(),
               PopupMenuButton<String>(
                 tooltip: 'Choose who answers',
                 initialValue: widget.engine,

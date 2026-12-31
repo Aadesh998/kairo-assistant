@@ -1,8 +1,10 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -17,18 +19,11 @@ func fileTools(speech config.Voice) []Tool {
 			Params:      map[string]any{"path": prop("string", "File path, ~ allowed"), "page": prop("integer", "For a PDF: the page to start from, default 1")},
 			Required:    []string{"path"},
 			Run: func(ctx context.Context, in map[string]any) (Result, error) {
-				if path := config.Expand(str(in, "path")); FileKind(path) != "file" {
+				path := config.Expand(str(in, "path"))
+				if FileKind(path) != "file" {
 					return readMedia(ctx, speech, path, num(in, "page"))
 				}
-				data, err := os.ReadFile(config.Expand(str(in, "path")))
-				if err != nil {
-					return Result{}, err
-				}
-				text := string(data)
-				if len(text) > 20000 {
-					text = text[:20000] + "\n...(truncated)"
-				}
-				return Result{Text: text}, nil
+				return readText(path)
 			},
 		},
 		{
@@ -53,4 +48,24 @@ func fileTools(speech config.Voice) []Tool {
 			},
 		},
 	}
+}
+
+// readText reads the start of a text file, whatever the size of the file.
+func readText(path string) (Result, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return Result{}, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 20001))
+	if err != nil {
+		return Result{}, err
+	}
+	if bytes.IndexByte(data, 0) >= 0 {
+		return Result{Text: "This is a binary file, it has no text to read."}, nil
+	}
+	if len(data) > 20000 {
+		return Result{Text: strings.ToValidUTF8(string(data[:20000]), "") + "\n...(truncated)"}, nil
+	}
+	return Result{Text: string(data)}, nil
 }

@@ -8,18 +8,26 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var heard: MethodChannel.Result? = null
     private var voice: TextToSpeech? = null
+    private var picked: MethodChannel.Result? = null
+    private val copies by lazy { File(cacheDir, "attach") }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -42,9 +50,11 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        thread { copies.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86_400_000 }?.forEach { it.deleteRecursively() } }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kairo/device").setMethodCallHandler { call, result ->
             when (call.method) {
                 "listen" -> listen(result)
+                "pick" -> pick(result)
                 "speak" -> speak(call.arguments as String, result)
                 "download" -> {
                     Downloads.start(this, call.argument("url")!!, call.argument("token")!!, call.argument("name")!!)
@@ -71,9 +81,43 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK) return copy(data)
         if (requestCode != LISTEN) return
         heard?.success(data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: "")
         heard = null
+    }
+
+    private fun pick(result: MethodChannel.Result) {
+        picked?.success(emptyList<String>())
+        picked = result
+        val ask = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        startActivityForResult(ask, PICK)
+    }
+
+    /** Copies the picked files to paths the app can read, without holding them in memory. */
+    private fun copy(data: Intent?) {
+        val result = picked ?: return
+        picked = null
+        val clip = data?.clipData
+        val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data?.data)
+        thread {
+            try {
+                val paths = uris.map { uri ->
+                    val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                    val folder = File(copies, UUID.randomUUID().toString()).apply { mkdirs() }
+                    val copy = File(folder, File(name ?: "file").name)
+                    (contentResolver.openInputStream(uri) ?: throw IOException("no data")).use { from -> copy.outputStream().use { from.copyTo(it) } }
+                    copy.path
+                }
+                runOnUiThread { result.success(paths) }
+            } catch (e: Exception) { // each app that offers files fails in its own way
+                Log.w("Kairo", "file not read", e)
+                runOnUiThread { result.error("unreadable", e.message, null) }
+            }
+        }
     }
 
     /** Answers when the text is read to the end or stopped. */
@@ -152,5 +196,6 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val LISTEN = 7
+        const val PICK = 8
     }
 }
