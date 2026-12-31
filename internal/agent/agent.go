@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -457,11 +459,18 @@ func question(name string, input map[string]any) string {
 		}
 		return text
 	}
-	var b strings.Builder
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	enc.Encode(input)
-	return "May I " + strings.ReplaceAll(name, "_", " ") + "?\n" + strings.TrimSpace(b.String())
+	keys := slices.Sorted(maps.Keys(input))
+	text := "May I " + strings.ReplaceAll(name, "_", " ") + "?"
+	for _, key := range keys {
+		value, ok := input[key].(string)
+		if !ok {
+			data, _ := json.Marshal(input[key])
+			value = string(data)
+		}
+		// Indented, so a value cannot pass itself off as another field.
+		text += "\n" + strings.ReplaceAll(key, "_", " ") + ": " + strings.ReplaceAll(value, "\n", "\n  ")
+	}
+	return text
 }
 
 func describe(name string, input map[string]any) string {

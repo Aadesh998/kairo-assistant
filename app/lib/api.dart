@@ -79,10 +79,10 @@ class Api {
     return response;
   }
 
-  Future<dynamic> call(String method, String path, [Object? body]) => () async {
+  Future<dynamic> call(String method, String path, [Object? body, Duration timeout = const Duration(seconds: 20)]) => () async {
     final text = await utf8.decodeStream(await _open(method, path, body));
     return text.isEmpty ? null : jsonDecode(text);
-  }().timeout(const Duration(seconds: 20));
+  }().timeout(timeout);
 
   Stream<Map<String, dynamic>> events() async* {
     final response = await _open('GET', '/events').timeout(const Duration(seconds: 10));

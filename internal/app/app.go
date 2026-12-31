@@ -37,14 +37,12 @@ type App struct {
 	Approvals *approval.Broker
 	Notifier  *channels.Notifier
 	Agent     *agent.Agent
+	LLM       *llm.Client
 	Voice     *voice.Session
 	Memory    *memory.Manager
 	Mail      *mail.Watcher
 	Calendar  *calendar.Client
 	Events    *chat.Hub
-
-	cardMu sync.Mutex
-	card   *approval.Request
 
 	jobsMu sync.Mutex
 	jobID  int
@@ -66,7 +64,11 @@ func Build(withVoice bool) (*App, error) {
 	}
 	a := &App{Config: cfg, Persona: p, Store: s, Events: &chat.Hub{}}
 	a.Notifier = channels.NewNotifier(cfg, s.Log)
-	a.Notifier.OnSend = func(text string) { a.Alert("", "", text) }
+	a.Notifier.OnSend = func(u channels.Update) {
+		if !u.Rings || !a.PhoneRings() {
+			a.Alert(u.Page, "", u.Text)
+		}
+	}
 	a.Learner = learning.New(s, cfg.Learning)
 	a.Approvals = approval.NewBroker(time.Duration(cfg.Notify.ApprovalSeconds) * time.Second)
 	a.Approvals.Send = a.sendApproval
@@ -76,6 +78,7 @@ func Build(withVoice bool) (*App, error) {
 	library := skills.Load(cfg.Skills)
 	registry := tools.New(tools.Deps{Config: cfg, Store: s, Calendar: a.Calendar, Notify: a.Update, StopJobs: a.StopJobs, Skills: library, SendFile: a.SendFile})
 	brain := &llm.Client{Model: cfg.Model, Effort: cfg.Effort, CodexModel: cfg.CodexModel}
+	a.LLM = brain
 	fast := jev.New(cfg.Jev.Model)
 	a.Memory = &memory.Manager{Config: cfg, Store: s, LLM: brain, Jev: fast, Learner: a.Learner}
 	a.Agent = &agent.Agent{
@@ -170,22 +173,17 @@ func (a *App) voiceHandler(ctx context.Context, text string) (string, bool) {
 	return reply, len(actions) > 0
 }
 
-// showCard puts the oldest waiting approval in open chat windows and, with
+// showCard tells the apps about the oldest waiting approval and shows it, with
 // voice on, on the orb as a Yes / No / Later card (nil hides it). It never
 // asks out loud: that would mean opening the mic to hear the answer.
 func (a *App) showCard(r *approval.Request) {
-	a.cardMu.Lock()
-	a.card = r
-	a.cardMu.Unlock()
 	a.Events.Publish(chat.Event{Kind: "approvals"})
 	if r == nil {
-		a.Events.Publish(chat.Event{Kind: "asked"})
 		if a.Voice != nil {
 			voice.SetAsk("", "")
 		}
 		return
 	}
-	a.Events.Publish(chat.Event{Kind: "ask", ID: r.ID, Text: r.Question, Session: r.Session})
 	if a.Voice == nil {
 		go exec.Command("notify-send", "-u", "critical", "-a", a.Config.Name, "Needs your OK (Space + K)", r.Question).Run()
 		return
@@ -201,12 +199,6 @@ func (a *App) showCard(r *approval.Request) {
 	}()
 }
 
-func (a *App) CurrentCard() *approval.Request {
-	a.cardMu.Lock()
-	defer a.cardMu.Unlock()
-	return a.card
-}
-
 // AnswerCard applies a Yes / No / Later click from the orb.
 func (a *App) AnswerCard() {
 	if id, answer, ok := voice.TakeAnswer(); ok {
@@ -214,8 +206,7 @@ func (a *App) AnswerCard() {
 	}
 }
 
-func (a *App) showStep(session, text string) {
-	a.Events.Publish(chat.Event{Kind: "step", Text: text, Session: session})
+func (a *App) showStep(_, text string) {
 	if a.Voice != nil && a.Voice.Awake() {
 		voice.SetMode("thinking", text)
 	}
@@ -235,6 +226,7 @@ func (a *App) Say(ctx context.Context, text string) {
 func (a *App) mailUpdate(text string, urgent bool) {
 	a.Notifier.Send(context.Background(), channels.Update{
 		Text:    text,
+		Page:    "today",
 		Buttons: []channels.Button{{Label: "📋 Show tasks", Data: "/tasks"}},
 		Urgent:  urgent,
 	})
@@ -249,6 +241,23 @@ func (a *App) Announce(text string) {
 	if a.Voice != nil {
 		go a.Voice.Announce(context.Background(), text)
 	}
+}
+
+const phoneRings = "phone_rings_until"
+
+// PhoneHasReminders notes that a phone just got the reminders of the next two days.
+func (a *App) PhoneHasReminders() {
+	a.Store.Set(phoneRings, time.Now().Add(36*time.Hour).Format(time.RFC3339))
+}
+
+// PhoneRings reports whether a paired phone rings for timed reminders by itself.
+func (a *App) PhoneRings() bool {
+	until, err := time.Parse(time.RFC3339, a.Store.Get(phoneRings))
+	if err != nil || time.Now().After(until) {
+		return false
+	}
+	devices, _ := a.Store.Devices()
+	return len(devices) > 0
 }
 
 // Alert notifies the phone app. An empty title uses the text's first line.

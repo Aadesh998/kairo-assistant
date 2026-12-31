@@ -46,7 +46,7 @@ func (s *Scheduler) remindEvent(ctx context.Context, e store.Event) {
 		text += "\n📍 " + e.Location
 	}
 	s.app.Store.Log("calendar", text)
-	s.app.Notifier.Send(ctx, channels.Update{Text: text, Urgent: true})
+	s.app.Notifier.Send(ctx, channels.Update{Text: text, Urgent: true, Rings: true, Page: "today"})
 	s.app.Announce(fmt.Sprintf("%s starts in %d minutes.", e.Title, minutes))
 }
 

@@ -157,6 +157,7 @@ Everything lives in `~/.kairo/` (change the location with `KAIRO_HOME`).
 | `jev` | `model`, `threshold` |
 | `mail` | `enabled`, `address`, `server`, `mailbox` |
 | `calendar` | `enabled`, `remind_minutes`, `join_meetings`, `ask_before_join`, `ask_minutes_before`, `if_no_answer` (`join_muted` / `notify_only` / `skip`) |
+| `report` | `at` (empty turns the daily report off), `days` |
 | `memory` | `compact_at` (nightly), `max_facts`, `max_thread_length` |
 | `channels` | `telegram` (`enabled`, `owner_chat_id`), `slack`, `whatsapp` |
 | `notify` | `send_to` (`all` / `primary`), `primary`, `quiet_from` / `quiet_to`, `approval_seconds` |
@@ -184,26 +185,8 @@ Kairo never asks you questions by voice. Anything that needs your OK appears as 
 
 You can drag the orb anywhere; it remembers the position. Double-click or right-click it to close it.
 
-### Chat window (text only)
+### Without voice
 With voice turned off (`voice.enabled: false`), **Space + K** opens the [desktop app](#desktop-and-phone-apps) instead of the mic. Pressing it again focuses the window that's already open.
-
-| Tab | What you can do |
-|---|---|
-| **Chat** | Type a request and press Enter. The line above the input shows what Kairo is doing. ↑/↓ scrolls, **ctrl+x** stops the current work. |
-| **Tasks** | Your open tasks, with overdue ones marked. ↑/↓ selects, **d** marks done, **s** snoozes 10 minutes. |
-| **Activity** | Everything Kairo did today, newest first. |
-
-Switch tabs with **Tab** (or alt+1/2/3). **Esc** closes the window, and work keeps running in the background. When an action needs your OK, a bar appears in every tab: press **y**, **n** or **l** (Later). The same question also goes to Telegram. Reminders and job results show up in Chat as updates.
-
-The window talks to the running daemon over `~/.kairo/kairo.sock`, so `kairo start` (or the systemd service) has to be running.
-
-### From the terminal
-```bash
-kairo ask "open Slack and check unread messages"
-kairo ask "remind me at 17:00 to send the invoice"
-kairo ask "fix the failing tests in ~/work/shop"        # handed to Claude Code
-kairo ask "join https://meet.google.com/abc-defg-hij at 15:00"
-```
 
 ### From your phone (Telegram)
 Just chat with your bot. You can also use:
@@ -226,6 +209,12 @@ To connect the phone:
 1. Install Tailscale on the computer and the phone, with the same account.
 2. Set `remote.enabled: true` in `~/.kairo/config.yaml` and restart Kairo.
 3. Run `kairo pair` and enter the address and code in the app.
+
+**Today** is the same on both: meetings, to-dos, mail sorted into "Needs you", "Important" and "Can wait", health reminders and the daily report.
+- **Mail** needs `mail.enabled: true`. Mail that needs action becomes a to-do; you are reminded an hour before its deadline and again when it is due.
+- **Health** starts with a general daily plan (water, meals, skin care, stretching, exercise, sleep). Change it there or by asking Kairo.
+- **Daily report** is drafted at `report.at` from finished tasks, meetings, your git commits in the `persona.yaml` projects and your requests. Nothing is sent to anyone: check it, then copy it.
+- The phone keeps the next two days of health, task and meeting reminders and rings by itself, so they arrive while the computer is off.
 
 The phone app notifies you even when it's closed: questions that need your OK, replies to requests you sent from the phone, and everything Kairo sends to Telegram. Tap one to open its chat. Allow notifications and "always run in background" when Android asks. The phone listens to your computer directly over Tailscale, without Google's push service, so Android keeps a small "Listening for alerts" entry. Alerts missed while the phone was offline arrive when it reconnects (the latest 20, up to a week old).
 
@@ -251,7 +240,6 @@ A session on **Auto** uses Claude. When Claude's usage limit is reached, the sam
 ### Watching it
 ```bash
 kairo status            # running? channels, mail, calendar, next routine
-kairo tui               # live dashboard
 kairo activity -t -f    # everything it did today, live
 ```
 
@@ -267,11 +255,8 @@ kairo activity -t -f    # everything it did today, live
 | `kairo status` | Show state, channels, mail/calendar/Jev, next routine |
 | `kairo listen` | Wake Kairo, or open the desktop app when voice is off (this is what Space + K runs) |
 | `kairo sleep` / `kairo cancel` | Stop everything now: current task, meeting joins, orb |
-| `kairo ask "<request>"` | One request from the terminal |
-| `kairo chat` | Chat in the terminal, with Tasks and Activity tabs |
 | `kairo mic` | Test the microphone: speak and see what was heard |
 | `kairo activity [-t] [-n N] [-f]` | Activity log (today, count, follow) |
-| `kairo tui` | Live dashboard |
 | `kairo pair` / `ls` / `remove <id>` | Pair the phone app, list or remove devices |
 | `kairo tasks add "<title>" --due <when>` / `ls` / `done <id>` | Tasks and reminders (`--due` accepts `17:00`, `2026-11-01 10:00` or `30m`) |
 | `kairo schedule join <url> <time>` / `ls` / `cancel <id>` | Join a meeting at a set time |
@@ -402,7 +387,6 @@ kairo/
 │   ├── store/                  SQLite tables
 │   ├── config/                 config loading and defaults
 │   ├── daemon/                 background runtime, phone commands, app API and pairing
-│   └── tui/                    terminal dashboard
 ├── app/                        desktop and phone app (Flutter)
 ├── assets/                     orb preview images
 └── scripts/                    hyprland.lua, keyd-kairo.conf, kairo.service

@@ -26,6 +26,8 @@ var toolLevels = map[string]Level{
 	"desktop_notify":       Safe,
 	"browser_read":         Safe,
 	"add_task":             Safe,
+	"list_habits":          Safe,
+	"save_habit":           Safe,
 	"list_tasks":           Safe,
 	"complete_task":        Safe,
 	"remember":             Safe,

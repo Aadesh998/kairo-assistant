@@ -6,21 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-
-	"github.com/spf13/cobra"
-
-	"kairo/internal/tui"
 )
 
 const appClass = "dev.kairo.kairo_app"
-
-var chatCmd = &cobra.Command{
-	Use:   "chat",
-	Short: "Chat in the terminal, with Tasks and Activity tabs",
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return tui.RunChat()
-	},
-}
 
 // openChatWindow focuses the desktop app if it is open, or starts it.
 func openChatWindow() error {
@@ -59,8 +47,4 @@ func chatWindow() string {
 		}
 	}
 	return ""
-}
-
-func init() {
-	rootCmd.AddCommand(chatCmd)
 }

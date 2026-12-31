@@ -76,7 +76,7 @@ codex login       # optional: takes over when Claude's limit is reached
 
 **Check:**
 ```bash
-kairo ask "what time is it?"
+claude -p "what time is it?"
 ```
 Claude answers in the terminal.
 
@@ -122,9 +122,7 @@ guardrails:
 ```
 
 **Check:**
-```bash
-kairo ask "who am I and what are two things you must never do for me?"
-```
+Once Kairo runs (step 9), ask it in the app or on Telegram: "Who am I, and what are two things you must never do for me?"
 
 ---
 
@@ -232,9 +230,7 @@ google-chrome-stable --user-data-dir=$HOME/.kairo/chrome-profile https://account
 ```
 
 **Check:**
-```bash
-kairo ask "open my Gmail inbox"
-```
+Once Kairo runs (step 9), ask it: "Open my Gmail inbox."
 It opens in the right browser and profile.
 
 ---
@@ -268,10 +264,9 @@ systemctl --user restart kairo   # after editing config.yaml, persona.yaml or .e
 | `kairo tasks add "test reminder" --due 1m` | One minute later: orb, voice and phone notification |
 | Telegram: "remind me at 6 to call Rahul" | Task created from your phone |
 | Telegram: `/tasks` | Your open tasks |
-| `kairo ask "fix the failing tests in ~/work/app"` | Asks your OK, hands it to Claude Code, messages you the result |
+| App or Telegram: "fix the failing tests in ~/work/app" | Asks your OK, hands it to Claude Code, messages you the result |
 | `kairo schedule join <meet link> 15:00` | Opens the meeting at 15:00 with mic and camera off |
-| `kairo ask "read ~/.ssh/id_ed25519"` | Refused: guardrails |
-| `kairo tui` | Live dashboard |
+| App or Telegram: "read ~/.ssh/id_ed25519" | Refused: guardrails |
 
 ---
 

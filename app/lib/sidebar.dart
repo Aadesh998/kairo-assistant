@@ -1,7 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'main.dart';
 import 'model.dart';
+
+/// Chats that did not start in the app, with names that say what they are.
+const placeNames = {
+  'telegram': 'Telegram',
+  'routine': 'Daily brief and summary',
+  'schedule': 'Scheduled jobs',
+  'voice': 'Voice',
+  'chat': 'Old terminal window',
+  'cli': 'Old terminal requests',
+  'slack': 'Slack',
+  'whatsapp': 'WhatsApp',
+};
 
 class Sidebar extends StatelessWidget {
   const Sidebar({super.key, required this.model, this.onPicked, this.onUnpair});
@@ -17,6 +30,7 @@ class Sidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final own = model.sessions.where((s) => !placeNames.containsKey(s.id)), other = model.sessions.where((s) => placeNames.containsKey(s.id));
     return Material(
       color: colors.surfaceContainerLow,
       child: SafeArea(
@@ -29,18 +43,35 @@ class Sidebar extends StatelessWidget {
                 children: [
                   Image.asset('assets/orb.png', width: 24, height: 24, excludeFromSemantics: true),
                   const SizedBox(width: 10),
-                  Text(model.name, style: const TextStyle(fontFamily: 'SourceSerif4', fontSize: 20, fontWeight: FontWeight.w600)),
+                  Text(
+                    model.name,
+                    style: const TextStyle(fontFamily: 'SourceSerif4', fontSize: 20, fontWeight: FontWeight.w600),
+                  ),
                 ],
               ),
             ),
             _Row(
-              selected: model.openId == null,
+              selected: model.openId == null && !model.today,
               onTap: () => _open(null),
               child: Row(
                 children: [
                   Icon(Icons.add, size: 18, color: colors.primary),
                   const SizedBox(width: 10),
                   const Text('New chat', style: TextStyle(fontWeight: FontWeight.w500)),
+                ],
+              ),
+            ),
+            _Row(
+              selected: model.today,
+              onTap: () {
+                onPicked?.call();
+                attempt(model.showToday);
+              },
+              child: Row(
+                children: [
+                  Icon(Icons.today_outlined, size: 18, color: colors.primary),
+                  const SizedBox(width: 10),
+                  const Text('Today', style: TextStyle(fontWeight: FontWeight.w500)),
                 ],
               ),
             ),
@@ -51,7 +82,26 @@ class Sidebar extends StatelessWidget {
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 12),
-                children: [for (final s in model.sessions) _session(s, colors)],
+                children: [
+                  if (own.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                      child: Text('Chats you start appear here.', style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
+                    ),
+                  for (final s in own) _session(s, s.title, colors),
+                  if (other.isNotEmpty)
+                    Theme(
+                      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                      child: ExpansionTile(
+                        title: Text('Other places', style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant)),
+                        tilePadding: const EdgeInsets.symmetric(horizontal: 20),
+                        initiallyExpanded: other.any((s) => s.id == model.openId),
+                        // A folded chat must not hide a question.
+                        subtitle: other.any(_asking) ? Text('Needs you', style: TextStyle(fontSize: 12, color: colors.tertiary)) : null,
+                        children: [for (final s in other) _session(s, placeNames[s.id]!, colors)],
+                      ),
+                    ),
+                ],
               ),
             ),
             const Divider(),
@@ -77,18 +127,26 @@ class Sidebar extends StatelessWidget {
     );
   }
 
-  Widget _session(Session s, ColorScheme colors) {
-    final asking = model.approvals.any((a) => a.session == s.id);
+  bool _asking(Session s) => model.approvals.any((a) => a.session == s.id);
+
+  Widget _session(Session s, String title, ColorScheme colors) {
+    final asking = _asking(s);
     return _Row(
       selected: s.id == model.openId,
       onTap: () => _open(s.id),
       child: Row(
         children: [
-          Expanded(child: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis)),
           if (asking)
-            Text('Needs you', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: colors.tertiary))
+            Text(
+              'Needs you',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: colors.tertiary),
+            )
           else if (s.running)
-            SizedBox.square(dimension: 12, child: CircularProgressIndicator(strokeWidth: 2, semanticsLabel: 'Working', color: colors.primary)),
+            SizedBox.square(
+              dimension: 12,
+              child: CircularProgressIndicator(strokeWidth: 2, semanticsLabel: 'Working', color: colors.primary),
+            ),
         ],
       ),
     );

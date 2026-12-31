@@ -9,9 +9,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"kairo/internal/config"
+	"kairo/internal/daemon"
 	"kairo/internal/persona"
 	"kairo/internal/store"
-	"kairo/internal/tui"
 )
 
 var statusCmd = &cobra.Command{
@@ -32,7 +32,11 @@ var statusCmd = &cobra.Command{
 		}
 		defer s.Close()
 
-		fmt.Println(tui.StatusLine())
+		state := "stopped"
+		if pid, ok := daemon.RunningPID(); ok {
+			state = fmt.Sprintf("running (pid %d)", pid)
+		}
+		fmt.Println("daemon: " + state)
 		var channels []string
 		if cfg.Channels.Telegram.Enabled {
 			channels = append(channels, "telegram")

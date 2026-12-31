@@ -10,6 +10,7 @@ import (
 
 	"kairo/internal/app"
 	"kairo/internal/persona"
+	"kairo/internal/store"
 )
 
 func TestMissedJobs(t *testing.T) {
@@ -31,6 +32,7 @@ func TestMissedJobs(t *testing.T) {
 	evening := persona.Routine{At: "18:30", Do: "evening_summary"}
 	a.Persona.Routine = []persona.Routine{brief, evening}
 	a.Config.Memory.CompactAt = ""
+	a.Config.Report.At = ""
 	s := &Scheduler{app: a}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -90,5 +92,27 @@ func TestMeetingRoutineIsNotJoinedLate(t *testing.T) {
 		if _, due := r.Due(c); due != want {
 			t.Errorf("due at %s = %v", clock, due)
 		}
+	}
+}
+
+func TestHabitsRingOnceAndNotLate(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KAIRO_HOME", home)
+	t.Setenv("PATH", t.TempDir())
+	os.WriteFile(filepath.Join(home, "config.yaml"), []byte("notify: {quiet_from: \"\", quiet_to: \"\"}\n"), 0o600)
+	a, err := app.Build(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Store.Close()
+	a.Store.SaveHabit(store.Habit{Title: "Water", Note: "One glass", Times: []string{"08:00", "11:00", "15:00"}, On: true})
+	s := &Scheduler{app: a}
+	for _, minute := range []int{59, 60, 61, 80} { // 10:59, 11:00, 11:01, 11:20
+		s.habits(context.Background(), time.Date(2027, 1, 4, 10, minute, 0, 0, time.Local))
+	}
+	s.habits(context.Background(), time.Date(2027, 1, 4, 15, 20, 0, 0, time.Local)) // woke too late
+	list, _ := a.Store.AlertsAfter(0)
+	if len(list) != 1 || list[0].Text != "Water\nOne glass" || list[0].Session != "today" {
+		t.Errorf("alerts = %+v", list)
 	}
 }

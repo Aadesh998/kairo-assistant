@@ -8,6 +8,7 @@ import 'messages.dart';
 import 'model.dart';
 import 'sidebar.dart';
 import 'theme.dart';
+import 'today.dart';
 
 class Home extends StatefulWidget {
   const Home({super.key, required this.model, this.onUnpair});
@@ -44,7 +45,9 @@ class _HomeState extends State<Home> {
           children: [
             _Header(model: model, onMenu: wide ? null : () => scaffold.currentState?.openDrawer()),
             Expanded(
-              child: model.openId == null
+              child: model.today
+                  ? TodayPage(model: model)
+                  : model.openId == null
                   ? _Start(model: model, engine: engine, onEngine: (e) => setState(() => engine = e), onSend: _send)
                   : _Conversation(key: ValueKey(model.openId), model: model),
             ),
@@ -71,7 +74,7 @@ class _HomeState extends State<Home> {
       return AnnotatedRegion(
         value: Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
         child: PopScope(
-          canPop: model.openId == null,
+          canPop: model.openId == null && !model.today,
           onPopInvokedWithResult: (popped, _) {
             if (!popped) model.show(null);
           },
@@ -87,7 +90,10 @@ class _HomeState extends State<Home> {
             body: wide
                 ? Row(
                     children: [
-                      SizedBox(width: 268, child: Sidebar(model: model, onUnpair: widget.onUnpair)),
+                      SizedBox(
+                        width: 268,
+                        child: Sidebar(model: model, onUnpair: widget.onUnpair),
+                      ),
                       Expanded(child: page),
                     ],
                   )
@@ -153,7 +159,7 @@ class _Header extends StatelessWidget {
                 child: TextButton(
                   onPressed: () => _rename(context, s),
                   style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface),
-                  child: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  child: Text(placeNames[s.id] ?? s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
               ),
             ),
@@ -204,6 +210,9 @@ class _Start extends StatelessWidget {
   }
 }
 
+/// Chats in which Kairo writes the requests itself.
+const _scheduled = {'schedule': 'Scheduled instruction', 'routine': 'Daily routine'};
+
 class _Conversation extends StatelessWidget {
   const _Conversation({super.key, required this.model});
   final Model model;
@@ -236,7 +245,7 @@ class _Conversation extends StatelessWidget {
               width: double.infinity,
               child: switch (items[at]) {
                 List<Message> steps => Steps(steps, working: running && i == 0),
-                Message(role: 'user', :final text) => UserMessage(text),
+                Message(role: 'user', :final text) => UserMessage(text, by: _scheduled[model.openId]),
                 Message(:final text) => Reply(text),
                 _ => const SizedBox(),
               },
@@ -259,16 +268,77 @@ class Notices extends StatelessWidget {
     final colors = Theme.of(context).colorScheme, until = model.claudeLimitedUntil;
     Widget note(String text, Color color) => Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Text(text, textAlign: TextAlign.center, style: TextStyle(color: color, fontSize: 13)),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(color: color, fontSize: 13),
+      ),
     );
     return Column(
       children: [
         if (model.error != null) note(model.error!, colors.error),
-        if (until != null) note('Claude\'s limit resets at ${TimeOfDay.fromDateTime(until).format(context)}. Until then, Auto uses Codex.', colors.onSurfaceVariant),
+        if (until != null)
+          note('Claude\'s limit resets at ${TimeOfDay.fromDateTime(until).format(context)}. Until then, Auto uses Codex.', colors.onSurfaceVariant),
         // Questions without a session (joining a meeting) show everywhere.
         for (final a in model.approvals)
           if (session == null || a.session == session || a.session.isEmpty) _Question(model: model, approval: a),
       ],
+    );
+  }
+}
+
+/// Everything that will happen, with the scrollbar always showing if there is more.
+class _Detail extends StatefulWidget {
+  const _Detail(this.text, {required this.code});
+  final String text;
+  final bool code;
+  @override
+  State<_Detail> createState() => _DetailState();
+}
+
+class _DetailState extends State<_Detail> {
+  final scroll = ScrollController();
+
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    // "name: value" lines; the rest of a longer value is indented under it.
+    final fields = [
+      for (final m in RegExp(r'^([a-z][a-z ]*): (.*(?:\n  .*)*)', multiLine: true).allMatches(widget.text)) (m[1]!, m[2]!.replaceAll('\n  ', '\n')),
+    ];
+    final plain = widget.code || fields.isEmpty;
+    return Scrollbar(
+      controller: scroll,
+      thumbVisibility: true,
+      child: SingleChildScrollView(
+        controller: scroll,
+        padding: const EdgeInsets.all(12),
+        child: SelectionArea(
+          child: plain
+              ? Text(widget.text, style: TextStyle(fontFamily: widget.code ? 'monospace' : null, fontSize: 13.5, height: 1.5))
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (name, value) in fields) ...[
+                      Text(
+                        name[0].toUpperCase() + name.substring(1),
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: colors.onSurfaceVariant),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2, bottom: 10),
+                        child: Text(readable(value), style: const TextStyle(fontSize: 14.5, height: 1.5)),
+                      ),
+                    ],
+                  ],
+                ),
+        ),
+      ),
     );
   }
 }
@@ -301,13 +371,10 @@ class _Question extends StatelessWidget {
           if (detail.isNotEmpty)
             Container(
               width: double.infinity,
-              constraints: const BoxConstraints(maxHeight: 200),
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .4),
               margin: const EdgeInsets.only(top: 10),
-              padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(color: colors.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
-              child: SingleChildScrollView(
-                child: SelectableText(detail, style: const TextStyle(fontFamily: 'monospace', fontSize: 13.5, height: 1.5)),
-              ),
+              child: _Detail(detail, code: asks == 'May I run this?'),
             ),
           const SizedBox(height: 14),
           Wrap(

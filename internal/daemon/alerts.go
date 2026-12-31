@@ -32,6 +32,7 @@ func streamAlerts(ctx context.Context, a *app.App) http.HandlerFunc {
 		if newest := a.Store.LastAlert(); err != nil || last > newest {
 			last = newest
 		}
+		rings, sent := r.URL.Query().Has("rings"), ""
 		beat := time.NewTicker(alertBeat)
 		defer beat.Stop()
 		for {
@@ -47,8 +48,20 @@ func streamAlerts(ctx context.Context, a *app.App) http.HandlerFunc {
 			for _, q := range a.Approvals.Waiting() {
 				questions = append(questions, question{q.ID, q.Session, q.Question})
 			}
-			if json.NewEncoder(w).Encode(map[string]any{"last": last, "alerts": alerts, "approvals": questions}) != nil {
+			line := map[string]any{"last": last, "alerts": alerts, "approvals": questions}
+			var plan string
+			if rings {
+				list := reminders(a, time.Now())
+				data, _ := json.Marshal(list)
+				if plan = string(data); plan != sent {
+					line["reminders"] = list
+				}
+			}
+			if json.NewEncoder(w).Encode(line) != nil {
 				return
+			}
+			if sent = plan; rings {
+				a.PhoneHasReminders()
 			}
 			http.NewResponseController(w).Flush()
 			for changed := false; !changed; {
@@ -56,7 +69,7 @@ func streamAlerts(ctx context.Context, a *app.App) http.HandlerFunc {
 				case <-beat.C:
 					changed = true
 				case e := <-events:
-					changed = e.Kind == "alert" || e.Kind == "approvals"
+					changed = e.Kind == "alert" || e.Kind == "approvals" || e.Kind == "today"
 				case <-r.Context().Done():
 					return
 				case <-ctx.Done():

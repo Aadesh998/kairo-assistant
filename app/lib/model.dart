@@ -20,6 +20,9 @@ class Model extends ChangeNotifier {
   DateTime? claudeLimitedUntil;
   String? error = 'Connecting…';
 
+  bool today = false; // the Today page is open
+  Map<String, dynamic>? day;
+
   String? openId;
   List<Message> messages = [];
   bool _closed = false;
@@ -35,8 +38,12 @@ class Model extends ChangeNotifier {
             case 'hello':
               await refresh();
               await _loadNew();
+              if (today) await loadDay();
             case 'status' || 'approvals':
               await refresh();
+              if (today) await loadDay(); // Kairo may have added a task
+            case 'today':
+              if (today) await loadDay();
             case 'message':
               if (e['session'] == openId) await _loadNew();
               await refresh();
@@ -76,8 +83,28 @@ class Model extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> showToday() {
+    openId = null;
+    messages = [];
+    today = true;
+    notifyListeners();
+    return loadDay();
+  }
+
+  Future<void> loadDay() async {
+    day = await api.call('GET', '/api/today');
+    notifyListeners();
+  }
+
+  /// Changes something on the Today page and shows the result.
+  Future<void> edit(String method, String path, [Object? body]) async {
+    await api.call(method, path, body);
+    await loadDay();
+  }
+
   Future<void> show(String? id) {
     openId = id;
+    today = false;
     messages = [];
     notifyListeners();
     return _loadNew();

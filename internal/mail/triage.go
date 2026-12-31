@@ -43,7 +43,7 @@ func (t *Triage) Handle(ctx context.Context, mailbox string, e Email) {
 	t.Store.Log("mail", fmt.Sprintf("%s: %s — %s", r.Importance, e.From, e.Subject))
 	if r.Task != "" {
 		due, _ := time.ParseInLocation("2006-01-02 15:04", r.Due, time.Local)
-		if id, err := t.Store.AddTask(r.Task, due); err == nil {
+		if id, err := t.Store.AddMailTask(r.Task, due); err == nil {
 			t.Store.Log("task", fmt.Sprintf("#%d from mail: %s", id, r.Task))
 		}
 	}

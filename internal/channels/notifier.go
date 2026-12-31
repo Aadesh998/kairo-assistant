@@ -10,7 +10,7 @@ import (
 )
 
 type Notifier struct {
-	OnSend func(text string) // the phone app
+	OnSend func(u Update) // the phone app
 
 	list []Channel
 	cfg  config.Notify
@@ -62,7 +62,7 @@ func (n *Notifier) Send(ctx context.Context, u Update) {
 		return
 	}
 	if n.OnSend != nil && !u.Asks {
-		n.OnSend(u.Text)
+		n.OnSend(u)
 	}
 	for _, c := range n.list {
 		if n.cfg.SendTo == "primary" && c.Name() != n.cfg.Primary {

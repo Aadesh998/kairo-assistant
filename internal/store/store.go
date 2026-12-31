@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -32,6 +33,11 @@ func Open() (*Store, error) {
 	}
 	if _, err := db.Exec(schema); err != nil {
 		return nil, err
+	}
+	for _, column := range []string{"source TEXT NOT NULL DEFAULT ''", "done_at TEXT NOT NULL DEFAULT ''"} {
+		if _, err := db.Exec(`ALTER TABLE tasks ADD COLUMN ` + column); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return nil, err
+		}
 	}
 	s := &Store{db: db}
 	return s, s.hideTokens()

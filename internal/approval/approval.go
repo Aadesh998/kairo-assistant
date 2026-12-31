@@ -1,10 +1,8 @@
 package approval
 
 import (
-	"bufio"
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -26,19 +24,14 @@ type Request struct {
 	Wait     time.Duration
 }
 
-type Asker interface {
-	AskYesNo(ctx context.Context, question string, wait time.Duration) string
-}
-
 // Broker never asks by voice: listening would grab the mic (and switch
 // Bluetooth headsets out of music mode) while the owner is busy. Questions go
-// to Card (Yes / No / Later buttons on screen), Send (phone) and Local.
+// to Card (Yes / No / Later buttons on screen) and Send (phone).
 type Broker struct {
 	mu      sync.Mutex
 	next    int
 	pending map[string]chan string
 	waiting []Request
-	Local   Asker
 	Send    func(r Request)
 	Card    func(r *Request)
 	Wait    time.Duration
@@ -74,13 +67,6 @@ func (b *Broker) Ask(ctx context.Context, r Request) string {
 	}()
 	if b.Send != nil {
 		b.Send(r)
-	}
-	if b.Local != nil {
-		go func() {
-			if a := b.Local.AskYesNo(ctx, r.Question, r.Wait); a != Timeout {
-				answer <- a
-			}
-		}()
 	}
 	select {
 	case a := <-answer:
@@ -166,18 +152,4 @@ func containsAny(text string, words ...string) bool {
 		}
 	}
 	return false
-}
-
-type Terminal struct{}
-
-func (Terminal) AskYesNo(ctx context.Context, question string, wait time.Duration) string {
-	fmt.Printf("\n%s [y/n] ", question)
-	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "y", "yes":
-		return Yes
-	case "l", "later":
-		return Later
-	}
-	return No
 }

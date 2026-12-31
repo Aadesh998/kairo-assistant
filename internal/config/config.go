@@ -29,6 +29,7 @@ type Config struct {
 	CodexModel   string `yaml:"codex_model"`
 	MaxToolCalls int    `yaml:"max_tool_calls"`
 	Remote       Remote `yaml:"remote"`
+	Report       Report `yaml:"report"`
 
 	DefaultDelegate string     `yaml:"default_delegate"`
 	Delegates       []Delegate `yaml:"delegates"`
@@ -44,6 +45,11 @@ type Config struct {
 	Skills          Skills     `yaml:"skills"`
 	Guardrails      Guardrails `yaml:"guardrails"`
 	UI              UI         `yaml:"ui"`
+}
+
+type Report struct {
+	At   string   `yaml:"at"`
+	Days []string `yaml:"days"`
 }
 
 type Remote struct {

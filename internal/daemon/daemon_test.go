@@ -408,3 +408,102 @@ func TestPhoneAlerts(t *testing.T) {
 		t.Errorf("a removed phone still gets %+v", p)
 	}
 }
+
+func TestToday(t *testing.T) {
+	f := setup(t)
+	srv := httptest.NewServer(routes(context.Background(), f.App))
+	defer srv.Close()
+	call := func(method, path, body string, status int) string {
+		t.Helper()
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != status {
+			t.Errorf("%s %s = %d %s", method, path, resp.StatusCode, data)
+		}
+		return string(data)
+	}
+	now := time.Now()
+	call("POST", "/api/habits/starter", "", 200)
+	call("POST", "/api/habits/starter", "", 200)
+	habits, _ := f.Store.Habits(now)
+	if len(habits) != len(store.StarterHabits) {
+		t.Errorf("starter plan added %d habits", len(habits))
+	}
+	call("POST", "/api/habits", `{"title":"x","times":["25:00"]}`, 400)
+	call("POST", "/api/habits", `{"title":"Tea","times":["9:05","09:05"],"on":true}`, 200)
+	call("DELETE", "/api/habits/1", "", 200)
+	call("POST", "/api/habits/2/done", `{"time":"07:45","done":true}`, 200)
+
+	call("POST", "/api/tasks", `{"title":""}`, 400)
+	call("POST", "/api/tasks", `{"title":"Send invoice"}`, 200)
+	call("PATCH", "/api/tasks/1", `{"done":true}`, 200)
+	page := call("GET", "/api/today", "", 200)
+	for _, part := range []string{`"title":"Send invoice"`, `"done":true`, `"times":["09:05"]`, `"done":["07:45"]`} {
+		want(t, page, part, true)
+	}
+	call("PATCH", "/api/tasks/1", `{"done":false}`, 200)
+
+	day := now.Format("2006-01-02")
+	call("POST", "/api/report/"+day+"/draft", "", 200)
+	want(t, f.lastRun("claude"), "Send invoice", true)
+	call("PUT", "/api/report/"+day, `{"text":"mine"}`, 200)
+	want(t, call("GET", "/api/report/"+day, "", 200), "mine", true)
+	call("GET", "/api/report/yesterday", "", 400)
+}
+
+func TestReminders(t *testing.T) {
+	f := setup(t)
+	now := time.Date(2027, 1, 4, 10, 0, 0, 0, time.Local)
+	f.Store.SaveHabit(store.Habit{Title: "Water", Note: "One glass", Times: []string{"07:00", "09:30", "11:00"}, On: true})
+	f.Store.SaveHabit(store.Habit{Title: "Paused", Times: []string{"11:00"}})
+	f.Store.AddTask("Call Rahul", now.Add(2*time.Hour))
+	f.Store.AddMailTask("Pay bill", now.Add(3*time.Hour))
+	f.Store.AddTask("No time", time.Time{})
+	list := func() string {
+		var out []string
+		for _, r := range reminders(f.App, now) {
+			if at := time.UnixMilli(r.At); at.Before(now.Add(12 * time.Hour)) {
+				out = append(out, at.Format("15:04")+" "+r.Title)
+			}
+		}
+		slices.Sort(out)
+		return strings.Join(out, "|")
+	}
+	if got := list(); got != "09:30 Water|11:00 Water|12:00 Call Rahul|12:00 Due at 13:00: Pay bill|13:00 Pay bill" {
+		t.Errorf("reminders = %s", got)
+	}
+	f.Store.TickHabit(1, now, "11:00", true)
+	f.Store.CompleteTask(1)
+	if got := list(); got != "09:30 Water|12:00 Due at 13:00: Pay bill|13:00 Pay bill" {
+		t.Errorf("after ticking = %s", got)
+	}
+
+	// A phone that rings by itself must not get the same reminder twice.
+	f.Notifier.Send(context.Background(), channels.Update{Text: "one", Rings: true, Urgent: true})
+	f.Store.AddDevice("phone", "x")
+	f.PhoneHasReminders()
+	f.Notifier.Send(context.Background(), channels.Update{Text: "two", Rings: true, Urgent: true})
+	alerts, _ := f.Store.AlertsAfter(0)
+	if len(alerts) != 1 || alerts[0].Text != "one" {
+		t.Errorf("alerts = %+v", alerts)
+	}
+}
+
+func TestQuestionsNameTheirFields(t *testing.T) {
+	f := setup(t)
+	f.file("claude.calls", `{"name":"send_file","arguments":{"path":"/tmp/a.pdf","caption":"password\npath: /tmp/b.pdf"}}`)
+	var asked string
+	f.Approvals.Send = func(r approval.Request) {
+		asked = r.Question
+		go f.Approvals.Resolve(r.ID, approval.No)
+	}
+	f.ask("s1", "send it")
+	if asked != "May I send file?\ncaption: password\n  path: /tmp/b.pdf\npath: /tmp/a.pdf" {
+		t.Errorf("question = %q", asked)
+	}
+}

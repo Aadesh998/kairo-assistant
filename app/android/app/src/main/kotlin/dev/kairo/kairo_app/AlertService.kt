@@ -32,6 +32,8 @@ class AlertService : Service() {
         private const val STATUS = "status"
         private const val ASKS = "asks"
         private const val UPDATES = "updates"
+        const val TIMED = "timed"
+        const val HEALTH = "health"
 
         @Volatile var appOpen = false
         @Volatile var running: AlertService? = null
@@ -57,6 +59,30 @@ class AlertService : Service() {
             context.stopService(Intent(context, AlertService::class.java))
             context.getSystemService(NotificationManager::class.java).cancelAll()
             prefs(context).edit().remove("last").apply()
+            Reminders.clear(context)
+        }
+
+        fun createChannels(context: Context) = context.getSystemService(NotificationManager::class.java).createNotificationChannels(
+            listOf(
+                NotificationChannel(ASKS, "Needs your OK", NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(TIMED, "Tasks and meetings", NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(HEALTH, "Health reminders", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(UPDATES, "Replies and updates", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(STATUS, "Connection", NotificationManager.IMPORTANCE_MIN),
+            ),
+        )
+
+        fun notification(context: Context, channel: String, title: String, text: String, session: String): Notification.Builder {
+            val open = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (session.isNotEmpty()) open.putExtra(SESSION, session)
+            return Notification.Builder(context, channel)
+                .setSmallIcon(R.drawable.ic_alert)
+                .setColor(0xFF6A53D6.toInt())
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setAutoCancel(true)
+                .setContentIntent(PendingIntent.getActivity(context, session.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         }
     }
 
@@ -75,14 +101,8 @@ class AlertService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        manager.createNotificationChannels(
-            listOf(
-                NotificationChannel(ASKS, "Needs your OK", NotificationManager.IMPORTANCE_HIGH),
-                NotificationChannel(UPDATES, "Replies and reminders", NotificationManager.IMPORTANCE_DEFAULT),
-                NotificationChannel(STATUS, "Connection", NotificationManager.IMPORTANCE_MIN),
-            ),
-        )
-        startForeground(1, notification(STATUS, "Kairo", "Listening for alerts", "").setOngoing(true).build())
+        createChannels(this)
+        startForeground(1, notification(this, STATUS, "Kairo", "Listening for alerts", "").setOngoing(true).build())
         running = this
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         thread(name = "kairo-alerts") { watch() }
@@ -108,7 +128,7 @@ class AlertService : Service() {
             val (address, token) = account(this) ?: return stopSelf()
             try {
                 val last = prefs(this).getLong("last", -1)
-                val url = URL("http://$address/api/alerts" + if (last < 0) "" else "?after=$last")
+                val url = URL("http://$address/api/alerts?rings" + if (last < 0) "" else "&after=$last")
                 val http = url.openConnection(Proxy.NO_PROXY) as HttpURLConnection
                 connection = http
                 http.connectTimeout = 15_000
@@ -139,12 +159,13 @@ class AlertService : Service() {
         for (i in 0 until alerts.length()) {
             val a = alerts.getJSONObject(i)
             val session = a.getString("session")
-            if (appOpen && session.isNotEmpty()) continue // the reply is on screen
+            if (appOpen && session.isNotEmpty() && session != "today") continue // the reply is on screen
             val title = a.getString("title")
             val text = a.getString("text")
             val lines = if (title.isEmpty() && '\n' in text) text.split("\n", limit = 2) else listOf(title.ifEmpty { "Kairo" }, text)
-            manager.notify("alert ${a.getLong("id")}", 2, notification(UPDATES, lines[0], lines[1], session).build())
+            manager.notify("alert ${a.getLong("id")}", 2, notification(this, UPDATES, lines[0], lines[1], session).build())
         }
+        state.optJSONArray("reminders")?.let { Reminders.save(this, it) }
         val asks = state.getJSONArray("approvals")
         synchronized(this) {
             // The question is part of the key: ids start over when Kairo restarts.
@@ -163,27 +184,17 @@ class AlertService : Service() {
         for ((key, q) in questions) {
             if (!shown.add(key)) continue
             val lines = q.getString("question").split("\n", limit = 2)
-            manager.notify(key, 3, notification(ASKS, lines[0], lines.getOrElse(1) { "Tap to answer" }, q.getString("session")).build())
+            manager.notify(key, 3, notification(this, ASKS, lines[0], lines.getOrElse(1) { "Tap to answer" }, q.getString("session")).build())
         }
-    }
-
-    private fun notification(channel: String, title: String, text: String, session: String): Notification.Builder {
-        val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (session.isNotEmpty()) open.putExtra(SESSION, session)
-        return Notification.Builder(this, channel)
-            .setSmallIcon(R.drawable.ic_alert)
-            .setColor(0xFF6A53D6.toInt())
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
-            .setAutoCancel(true)
-            .setContentIntent(PendingIntent.getActivity(this, session.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
     }
 }
 
 /** Starts listening again after a restart of the phone or an app update. */
 class StartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) AlertService.start(context)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            AlertService.start(context)
+            Reminders.ring(context) // Android forgets alarms when it restarts
+        }
     }
 }

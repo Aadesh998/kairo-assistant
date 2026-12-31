@@ -68,6 +68,9 @@ func New(d Deps) *Registry {
 	for _, t := range taskTools(d.Store) {
 		r.Add(t)
 	}
+	for _, t := range habitTools(d.Store) {
+		r.Add(t)
+	}
 	for _, t := range fileSendTools(d.SendFile) {
 		r.Add(t)
 	}

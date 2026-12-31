@@ -56,6 +56,10 @@ func handleIncoming(ctx context.Context, a *app.App, in channels.Incoming) {
 		id, _ := strconv.ParseInt(arg(1), 10, 64)
 		a.Store.CompleteTask(id)
 		reply("✅ Marked done.")
+	case "/habit":
+		id, _ := strconv.ParseInt(arg(1), 10, 64)
+		a.Store.TickHabit(id, time.Now(), arg(2), true)
+		reply("✅ Well done.")
 	case "/snooze":
 		id, _ := strconv.ParseInt(arg(1), 10, 64)
 		minutes, _ := strconv.Atoi(arg(2))

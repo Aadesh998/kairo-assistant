@@ -4,12 +4,33 @@ import 'package:material_ui/material_ui.dart';
 import 'package:kairo_app/api.dart';
 import 'package:kairo_app/home.dart';
 import 'package:kairo_app/main.dart';
+import 'package:kairo_app/messages.dart';
 import 'package:kairo_app/model.dart';
 import 'package:kairo_app/theme.dart';
 
 class FakeApi implements Api {
   final sent = <String>[];
   bool asking = true;
+
+  final day = {
+    'calendar_on': true,
+    'mail_on': true,
+    'events': [
+      {'title': 'Stand-up', 'start': '2027-01-01T04:30:00Z', 'end': '2099-01-01T05:00:00Z', 'all_day': false, 'link': 'https://meet.google.com/x', 'location': ''},
+    ],
+    'tasks': [
+      {'id': 7, 'title': 'Pay the hosting bill', 'done': false, 'mail': true, 'due': '2027-01-01T12:30:00Z'},
+      {'id': 8, 'title': 'Review PR', 'done': true, 'mail': false},
+    ],
+    'mails': [
+      {'from': 'Asha <a@x.in>', 'subject': 'Contract', 'summary': 'Wants a signature today.', 'importance': 'urgent', 'action': true, 'at': '2027-01-01T04:00:00Z'},
+      {'from': 'Bank <b@x.in>', 'subject': 'Statement', 'summary': '', 'importance': 'normal', 'action': false, 'at': '2027-01-01T04:00:00Z'},
+    ],
+    'habits': [
+      {'id': 1, 'title': 'Drink water', 'note': 'One glass.', 'times': ['07:30', '11:00', '15:00', '17:00', '19:00'], 'on': true, 'done': ['07:30']},
+      {'id': 2, 'title': 'Morning skin care', 'note': 'Gentle cleanser, moisturiser, then sunscreen SPF 30 or higher.', 'times': ['07:45'], 'on': true, 'done': []},
+    ],
+  };
 
   @override
   Stream<Map<String, dynamic>> events() async* {
@@ -18,7 +39,16 @@ class FakeApi implements Api {
   }
 
   @override
-  Future<dynamic> call(String method, String path, [Object? body]) async {
+  Future<dynamic> call(String method, String path, [Object? body, Duration? timeout]) async {
+    if (path == '/api/today') return day;
+    if (path.startsWith('/api/report')) {
+      if (method != 'GET') sent.add('$method ${path.split('/').last} $body');
+      return {'text': method == 'GET' ? '' : '## Done\n- Shipped it'};
+    }
+    if (path.startsWith('/api/habits') || path.startsWith('/api/tasks')) {
+      sent.add('$method $path $body');
+      return null;
+    }
     if (method == 'POST') {
       sent.add('$path $body');
       if (path.startsWith('/api/approvals')) asking = false;
@@ -50,6 +80,13 @@ class FakeApi implements Api {
 }
 
 void main() {
+  test('a long block becomes paragraphs without losing a word', () {
+    final text = 'Send it to all leads now. Skip the ones done at 22:06. ' * 12;
+    expect(readable(text), contains('\n\n'));
+    expect(readable(text).replaceAll('\n\n', ' '), text);
+    expect(readable('short. Text.'), 'short. Text.');
+  });
+
   for (final (name, size) in [('desktop', const Size(1280, 800)), ('phone', const Size(390, 800))]) {
     testWidgets('open a session, approve and send on $name', (tester) async {
       tester.view.physicalSize = size;
@@ -110,6 +147,34 @@ void main() {
         '/api/sessions/s9/messages {text: Plan my day}',
       ]);
       expect(model.openId, 's9');
+
+      api.sent.clear();
+      await openChat('Today');
+      await tester.pump();
+      expect(find.text('1 of 6 done'), findsOneWidget);
+      expect(find.text('Needs you'), findsOneWidget);
+      Future<void> press(Finder f) async {
+        await tester.pump(const Duration(seconds: 1)); // the page scrolls to the text field by itself
+        await tester.ensureVisible(f);
+        await tester.pump();
+        await tester.tap(f);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await press(find.byType(Checkbox).first);
+      await press(find.text('11:00'));
+      await press(find.byTooltip('Add to to-do').first);
+      await tester.enterText(find.widgetWithText(TextField, 'Add a task'), 'Call Rahul');
+      await press(find.byTooltip('Add task'));
+      await press(find.text('Write draft'));
+      expect(find.textContaining('Shipped it', findRichText: true), findsOneWidget);
+      expect(api.sent.where((s) => !s.contains('draft')), [
+        'PATCH /api/tasks/7 {done: true}',
+        'POST /api/habits/1/done {time: 11:00, done: true}',
+        'POST /api/tasks {title: Contract, due: }',
+        'POST /api/tasks {title: Call Rahul, due: }',
+      ]);
       model.dispose();
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(days: 2));

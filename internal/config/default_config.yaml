@@ -41,6 +41,11 @@ jev:
   model: jev-latest
   threshold: 0.7
 
+# When Kairo drafts your daily work report; empty turns it off. Nothing is sent to others.
+report:
+  at: "18:00"
+  days: [mon, tue, wed, thu, fri]
+
 mail:
   enabled: false
   address: ""

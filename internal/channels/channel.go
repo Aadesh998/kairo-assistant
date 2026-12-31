@@ -16,7 +16,9 @@ type Update struct {
 	Text    string
 	Buttons []Button
 	Urgent  bool
-	Asks    bool // an approval question, which the phone app shows by itself
+	Asks    bool   // an approval question, which the phone app shows by itself
+	Rings   bool   // a timed reminder, which the phone app rings for by itself
+	Page    string // what the phone app opens: "today" or a session, empty for home
 }
 
 type Channel interface {
