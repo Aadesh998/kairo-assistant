@@ -9,11 +9,12 @@ type Scheduled struct {
 	Title   string
 	Payload string
 	Status  string
+	Session string // the chat it was asked in
 }
 
-func (s *Store) AddScheduled(runAt time.Time, kind, title, payload string) (int64, error) {
-	res, err := s.db.Exec(`INSERT INTO scheduled (run_at, kind, title, payload, created_at) VALUES (?, ?, ?, ?, ?)`,
-		runAt.Format(timeFormat), kind, title, payload, now())
+func (s *Store) AddScheduled(runAt time.Time, kind, title, payload, session string) (int64, error) {
+	res, err := s.db.Exec(`INSERT INTO scheduled (run_at, kind, title, payload, created_at, session) VALUES (?, ?, ?, ?, ?, ?)`,
+		runAt.Format(timeFormat), kind, title, payload, now(), session)
 	if err != nil {
 		return 0, err
 	}
@@ -21,11 +22,11 @@ func (s *Store) AddScheduled(runAt time.Time, kind, title, payload string) (int6
 }
 
 func (s *Store) DueScheduled(at time.Time) ([]Scheduled, error) {
-	return s.queryScheduled(`SELECT id, run_at, kind, title, payload, status FROM scheduled WHERE status = 'pending' AND run_at <= ? ORDER BY run_at`, at.Format(timeFormat))
+	return s.queryScheduled(`SELECT id, run_at, kind, title, payload, status, session FROM scheduled WHERE status = 'pending' AND run_at <= ? ORDER BY run_at`, at.Format(timeFormat))
 }
 
 func (s *Store) PendingScheduled() ([]Scheduled, error) {
-	return s.queryScheduled(`SELECT id, run_at, kind, title, payload, status FROM scheduled WHERE status = 'pending' ORDER BY run_at`)
+	return s.queryScheduled(`SELECT id, run_at, kind, title, payload, status, session FROM scheduled WHERE status = 'pending' ORDER BY run_at`)
 }
 
 func (s *Store) SetScheduledStatus(id int64, status string) error {
@@ -49,7 +50,7 @@ func (s *Store) queryScheduled(query string, args ...any) ([]Scheduled, error) {
 	for rows.Next() {
 		var j Scheduled
 		var at string
-		if err := rows.Scan(&j.ID, &at, &j.Kind, &j.Title, &j.Payload, &j.Status); err != nil {
+		if err := rows.Scan(&j.ID, &at, &j.Kind, &j.Title, &j.Payload, &j.Status, &j.Session); err != nil {
 			return nil, err
 		}
 		j.RunAt = parseTime(at)

@@ -71,7 +71,7 @@ func (s *Session) Run(ctx context.Context) {
 }
 
 func (s *Session) Announce(ctx context.Context, text string) {
-	text = spoken(text)
+	text = Spoken(text)
 	if text == "" {
 		return
 	}
@@ -94,7 +94,8 @@ func (s *Session) Announce(ctx context.Context, text string) {
 	}
 }
 
-func spoken(text string) string {
+// Spoken drops the markdown and symbols a voice would read out.
+func Spoken(text string) string {
 	var b strings.Builder
 	for _, r := range strings.NewReplacer("\n", ". ", "*", "", "#", "").Replace(text) {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsSpace(r) || strings.ContainsRune(".,:;!?'()-/@&", r) {

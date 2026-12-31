@@ -35,7 +35,7 @@ func shellTools() []Tool {
 				if err != nil {
 					text = text + "\nexit: " + err.Error()
 				}
-				return Result{Text: text}, nil
+				return Result{Text: text, Failed: err != nil}, nil
 			},
 		},
 	}

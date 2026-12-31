@@ -72,21 +72,16 @@ type Delegate struct {
 }
 
 type Voice struct {
-	Enabled        bool     `yaml:"enabled"`
-	SleepPhrases   []string `yaml:"sleep_phrases"`
-	IdleSeconds    int      `yaml:"idle_seconds"`
-	WhisperBin     string   `yaml:"whisper_bin"`
-	WhisperModel   string   `yaml:"whisper_model"`
-	STT            string   `yaml:"stt"`
-	TTS            string   `yaml:"tts"`
-	ElevenVoiceID  string   `yaml:"elevenlabs_voice_id"`
-	ElevenTTSModel string   `yaml:"elevenlabs_tts_model"`
-	ElevenSTTModel string   `yaml:"elevenlabs_stt_model"`
-	PiperBin       string   `yaml:"piper_bin"`
-	PiperModel     string   `yaml:"piper_model"`
-	Language       string   `yaml:"language"`
-	SilenceLevel   float64  `yaml:"silence_level"`
-	Mic            string   `yaml:"mic"`
+	Enabled      bool     `yaml:"enabled"`
+	SleepPhrases []string `yaml:"sleep_phrases"`
+	IdleSeconds  int      `yaml:"idle_seconds"`
+	WhisperBin   string   `yaml:"whisper_bin"`
+	WhisperModel string   `yaml:"whisper_model"`
+	PiperBin     string   `yaml:"piper_bin"`
+	PiperModel   string   `yaml:"piper_model"`
+	Language     string   `yaml:"language"`
+	SilenceLevel float64  `yaml:"silence_level"`
+	Mic          string   `yaml:"mic"`
 }
 
 type Jev struct {

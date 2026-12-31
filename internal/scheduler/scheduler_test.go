@@ -74,7 +74,7 @@ func TestMissedJobs(t *testing.T) {
 		t.Errorf("runs = %q", all)
 	}
 
-	a.Store.AddScheduled(at(4, "10:00"), "join", "Stand-up", "https://meet.google.com/x")
+	a.Store.AddScheduled(at(4, "10:00"), "join", "Stand-up", "https://meet.google.com/x", "")
 	s.jobs(ctx, at(5, "09:00"))
 	if left, _ := a.Store.PendingScheduled(); len(left) != 0 {
 		t.Error("an old meeting must not stay waiting")

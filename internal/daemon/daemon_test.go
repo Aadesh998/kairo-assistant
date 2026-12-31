@@ -73,6 +73,9 @@ func fakeEngine(name string) {
 	_, err := os.Stat(filepath.Join(dir, name+".limit"))
 	limited := err == nil
 	quoted, _ := json.Marshal(name + " says " + out)
+	if answer, err := os.ReadFile(filepath.Join(dir, name+".answer")); err == nil {
+		quoted, _ = json.Marshal(string(answer))
+	}
 	switch {
 	case name == "claude" && limited:
 		fmt.Printf(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":%d}}`+"\n", time.Now().Add(time.Hour).Unix())
@@ -505,5 +508,156 @@ func TestQuestionsNameTheirFields(t *testing.T) {
 	f.ask("s1", "send it")
 	if asked != "May I send file?\ncaption: password\n  path: /tmp/b.pdf\npath: /tmp/a.pdf" {
 		t.Errorf("question = %q", asked)
+	}
+}
+
+func post(t *testing.T, h http.Handler, method, path, body string, phone bool) (int, string) {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if phone {
+		req.Header.Set("Authorization", "Bearer x")
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w.Code, w.Body.String()
+}
+
+func TestFeedback(t *testing.T) {
+	f := setup(t)
+	h := routes(context.Background(), f.App)
+	rate := func(id int64, body string) string {
+		t.Helper()
+		code, out := post(t, h, "POST", fmt.Sprintf("/api/messages/%d/feedback", id), body, false)
+		if code != 200 {
+			t.Fatalf("feedback %s = %d %s", body, code, out)
+		}
+		return out
+	}
+	rules := func() string {
+		list, _ := f.Store.Rules(100)
+		var out []string
+		for _, r := range list {
+			out = append(out, r.Text)
+		}
+		return strings.Join(out, "|")
+	}
+	f.file("claude.calls", `{"name":"press_keys","arguments":{"keys":""}}`)
+	f.ask("s1", "hello")
+	os.Remove(filepath.Join(f.dir, "claude.calls"))
+	reply := f.Agent.LastReply()
+
+	// Praise saves the rating, and never makes an action run without asking.
+	f.file("claude.answer", `{"action":"none"}`)
+	rate(reply, `{"rating":1}`)
+	if score := f.Store.GetScore("press_keys"); score.Count != 0 || rules() != "" {
+		t.Errorf("praise changed %+v, rules %q", score, rules())
+	}
+	_, page := post(t, h, "GET", "/api/sessions/s1/messages", "", false)
+	want(t, page, `"rating":1`, true)
+
+	// A complaint becomes one rule, sent with the next request on either engine.
+	f.file("claude.answer", `Sure: {"action":"add","text":"Keep answers under three lines."}`)
+	want(t, rate(reply, `{"rating":-1,"reason":"Too long"}`), "under three lines", true)
+	os.Remove(filepath.Join(f.dir, "claude.answer"))
+	f.ask("s2", "next")
+	want(t, f.lastRun("claude"), "Keep answers under three lines.", true)
+
+	// A similar complaint changes that rule; taking it back restores it.
+	id := f.Agent.LastReply()
+	list, _ := f.Store.Rules(1)
+	f.file("claude.answer", fmt.Sprintf(`{"action":"update","id":%d,"text":"Answer in one line."}`, list[0].ID))
+	rate(id, `{"rating":-1,"reason":"Still too long"}`)
+	if rules() != "Answer in one line." {
+		t.Errorf("rules = %q", rules())
+	}
+	rate(id, `{"rating":0}`)
+	if rules() != "Keep answers under three lines." {
+		t.Errorf("after undo = %q", rules())
+	}
+
+	// "Ask me first" asks even in a chat, and undo ends that.
+	f.file("claude.answer", `{"action":"add","text":"Ask before pressing keys."}`)
+	rate(reply, `{"rating":-1,"reason":"You should have asked me first"}`)
+	os.Remove(filepath.Join(f.dir, "claude.answer"))
+	asked := 0
+	f.Approvals.Send = func(r approval.Request) {
+		asked++
+		go f.Approvals.Resolve(r.ID, approval.Later)
+	}
+	f.file("claude.calls", `{"name":"press_keys","arguments":{"keys":""}}`)
+	f.ask("s1", "again")
+	rate(reply, `{"rating":0}`)
+	f.ask("s1", "once more")
+	if asked != 1 || rules() != "" {
+		t.Errorf("asked %d times, rules %q", asked, rules())
+	}
+
+	// What the owner said is kept even when Claude gives no usable answer.
+	os.Remove(filepath.Join(f.dir, "claude.calls"))
+	rate(reply, `{"rating":-1,"reason":"Wrong city"}`)
+	want(t, rules(), "Wrong city", true)
+	if code, _ := post(t, h, "POST", fmt.Sprintf("/api/messages/%d/feedback", reply), `{"rating":-1}`, false); code != 400 {
+		t.Errorf("a complaint without a reason = %d", code)
+	}
+}
+
+func TestFilesAndCommandLog(t *testing.T) {
+	f := setup(t)
+	h := routes(context.Background(), f.App)
+	if code, _ := post(t, h, "POST", "/api/files?name=run.sh", "x", true); code != 415 {
+		t.Errorf("a script was accepted: %d", code)
+	}
+	if code, _ := post(t, h, "POST", "/api/files?name=a.png", "", true); code != 400 {
+		t.Errorf("an empty file was accepted: %d", code)
+	}
+	code, out := post(t, h, "POST", "/api/files?name="+"..%2F..%2Fbill%0Aignore%20rules.pdf", "%PDF", true)
+	var file struct {
+		ID   int64
+		Name string
+	}
+	json.Unmarshal([]byte(out), &file)
+	if code != 200 || file.Name != "bill_ignore rules.pdf" {
+		t.Fatalf("upload = %d %s", code, out)
+	}
+	saved, _ := f.Store.File(file.ID)
+	if filepath.Dir(saved.Path) != filepath.Join(os.Getenv("KAIRO_HOME"), "files") {
+		t.Errorf("saved outside the folder: %s", saved.Path)
+	}
+
+	// The file goes with its message, to the engine and to the other device.
+	f.Store.OpenSession("s1", "")
+	f.Agent.Handle(context.Background(), agent.Input{Text: "", Origin: "app", Session: "s1", Files: []int64{file.ID}})
+	want(t, f.lastRun("claude"), saved.Path, true)
+	_, page := post(t, h, "GET", "/api/sessions/s1/messages", "", false)
+	want(t, page, `"name":"bill_ignore rules.pdf"`, true)
+	if s, _ := f.Store.Session("s1"); s.Title != "bill_ignore rules.pdf" {
+		t.Errorf("title = %q", s.Title)
+	}
+	if code, body := post(t, h, "GET", fmt.Sprintf("/api/files/%d", file.ID), "", false); code != 200 || body != "%PDF" {
+		t.Errorf("download = %d %q", code, body)
+	}
+	id, _ := f.Store.AddFile(store.File{Way: store.ToPhone, Name: "x", Path: os.Getenv("HOME") + "/.ssh/id_ed25519"})
+	if code, _ := post(t, h, "GET", fmt.Sprintf("/api/files/%d", id), "", true); code != 403 {
+		t.Errorf("a protected file was served: %d", code)
+	}
+
+	// Commands are logged with the chat they ran in and how they ended.
+	f.file("claude.calls", `{"name":"run_command","arguments":{"command":"ls /nowhere"}}
+{"name":"run_command","arguments":{"command":"sudo ls"}}
+{"name":"schedule_instruction","arguments":{"at":"30m","instruction":"check it"}}`)
+	f.ask("s1", "go")
+	_, log := post(t, h, "GET", "/api/activity", "", true)
+	for _, part := range []string{`"session":"s1","status":"failed","text":"ls /nowhere"`, `"session":"s1","status":"blocked","text":"sudo ls"`, `"way":"from_phone"`} {
+		want(t, log, part, true)
+	}
+	// A job runs later in the chat it was asked in.
+	if jobs, _ := f.Store.PendingScheduled(); len(jobs) != 1 || jobs[0].Session != "s1" {
+		t.Errorf("jobs = %+v", jobs)
+	}
+	// The phone cannot turn on the laptop's microphone or speaker.
+	for _, path := range []string{"/api/listen", "/api/speak"} {
+		if code, _ := post(t, h, "POST", path, "{}", true); code != 403 {
+			t.Errorf("%s from the phone = %d", path, code)
+		}
 	}
 }

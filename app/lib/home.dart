@@ -1,8 +1,11 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'activity.dart';
 import 'api.dart';
 import 'composer.dart';
+import 'device.dart';
 import 'main.dart';
 import 'messages.dart';
 import 'model.dart';
@@ -24,12 +27,17 @@ class _HomeState extends State<Home> {
 
   Model get model => widget.model;
 
-  Future<bool> _send(String text) => attempt(() async {
-    final busy = model.open?.running ?? false;
-    if (model.openId == null) {
-      await model.start(text, engine);
+  Future<bool> _send(String text, List<XFile> files, bool aloud) => attempt(() async {
+    final chat = model.openId, busy = model.open?.running ?? false;
+    final ids = <int>[];
+    for (final f in files) {
+      ids.add((await model.api.upload(f.name, await f.length(), f.openRead())).id);
+    }
+    if (chat != model.openId) throw ApiError(0, 'You opened another chat, so this was not sent.');
+    if (chat == null) {
+      await model.start(text, engine, files: ids, aloud: aloud);
     } else {
-      await model.send(text);
+      await model.send(text, files: ids, aloud: aloud);
       if (busy) say('Queued. Kairo will start it after the current request.');
     }
   });
@@ -45,8 +53,12 @@ class _HomeState extends State<Home> {
           children: [
             _Header(model: model, onMenu: wide ? null : () => scaffold.currentState?.openDrawer()),
             Expanded(
-              child: model.today
-                  ? TodayPage(model: model)
+              child: model.page != null
+                  ? switch (model.page) {
+                      'activity' => ActivityPage(model: model),
+                      'learned' => LearnedPage(model: model),
+                      _ => TodayPage(model: model),
+                    }
                   : model.openId == null
                   ? _Start(model: model, engine: engine, onEngine: (e) => setState(() => engine = e), onSend: _send)
                   : _Conversation(key: ValueKey(model.openId), model: model),
@@ -59,6 +71,7 @@ class _HomeState extends State<Home> {
                     Composer(
                       key: ValueKey('composer ${model.openId}'),
                       hint: 'Reply to ${model.name}…',
+                      onListen: () => listen(model.api),
                       engine: open?.engine ?? 'auto',
                       onEngine: (e) => attempt(() => model.change(model.openId!, engine: e)),
                       onSend: _send,
@@ -74,7 +87,7 @@ class _HomeState extends State<Home> {
       return AnnotatedRegion(
         value: Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
         child: PopScope(
-          canPop: model.openId == null && !model.today,
+          canPop: model.openId == null && model.page == null,
           onPopInvokedWithResult: (popped, _) {
             if (!popped) model.show(null);
           },
@@ -121,22 +134,6 @@ class _Header extends StatelessWidget {
   final Model model;
   final VoidCallback? onMenu;
 
-  Future<void> _rename(BuildContext context, Session s) async {
-    final name = TextEditingController(text: s.title);
-    final title = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Rename chat'),
-        content: TextField(controller: name, autofocus: true, onSubmitted: (v) => Navigator.pop(context, v)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, name.text), child: const Text('Rename')),
-        ],
-      ),
-    );
-    if (title != null && title.trim().isNotEmpty) await attempt(() => model.change(s.id, title: title));
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = model.open;
@@ -156,10 +153,12 @@ class _Header extends StatelessWidget {
             Flexible(
               child: Tooltip(
                 message: 'Rename chat',
-                child: TextButton(
-                  onPressed: () => _rename(context, s),
+                child: TextButton.icon(
+                  iconAlignment: IconAlignment.end,
+                  icon: const Icon(Icons.edit_outlined, size: 15),
+                  onPressed: () => renameChat(context, model, s),
                   style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface),
-                  child: Text(placeNames[s.id] ?? s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  label: Text(titleOf(s), maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
               ),
             ),
@@ -175,7 +174,7 @@ class _Start extends StatelessWidget {
   final Model model;
   final String engine;
   final ValueChanged<String> onEngine;
-  final Future<bool> Function(String) onSend;
+  final Future<bool> Function(String, List<XFile>, bool) onSend;
 
   @override
   Widget build(BuildContext context) {
@@ -201,7 +200,14 @@ class _Start extends StatelessWidget {
               ),
               const SizedBox(height: 28),
               Notices(model: model, session: null),
-              Composer(hint: 'What should ${model.name} do?', engine: engine, onEngine: onEngine, onSend: onSend, minLines: 2),
+              Composer(
+                hint: 'What should ${model.name} do?',
+                onListen: () => listen(model.api),
+                engine: engine,
+                onEngine: onEngine,
+                onSend: onSend,
+                minLines: 2,
+              ),
             ],
           ),
         ),
@@ -245,8 +251,8 @@ class _Conversation extends StatelessWidget {
               width: double.infinity,
               child: switch (items[at]) {
                 List<Message> steps => Steps(steps, working: running && i == 0),
-                Message(role: 'user', :final text) => UserMessage(text, by: _scheduled[model.openId]),
-                Message(:final text) => Reply(text),
+                final Message m when m.role == 'user' => UserMessage(m, api: model.api, by: m.reason.isEmpty ? _scheduled[model.openId] : m.reason),
+                final Message m => Reply(m, model: model),
                 _ => const SizedBox(),
               },
             ),

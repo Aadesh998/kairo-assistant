@@ -1,0 +1,40 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'api.dart';
+import 'main.dart';
+
+/// Speech and files on this device: MainActivity.kt on the phone, Kairo itself
+/// on the laptop.
+const _device = MethodChannel('kairo/device');
+
+/// Turns speech into text; empty when nothing was said.
+Future<String> listen(Api api) async {
+  if (!Platform.isAndroid) return (await api.call('POST', '/api/listen', null, const Duration(minutes: 5)))['text'];
+  try {
+    return await _device.invokeMethod<String>('listen') ?? '';
+  } on PlatformException {
+    throw ApiError(0, 'This phone has no speech recognition. Install the Google app, or use the mic on your keyboard.');
+  }
+}
+
+/// Reads text out loud, ending what was being read. Empty text only ends it.
+Future<void> speak(Api api, String text) async {
+  if (Platform.isAndroid) {
+    // Markdown signs sound wrong.
+    await _device.invokeMethod('speak', text.replaceAll(RegExp(r'[*#`_>|]'), ' '));
+  } else {
+    await api.call('POST', '/api/speak', {'text': text}, const Duration(minutes: 30));
+  }
+}
+
+Future<void> openFile(Api api, FileInfo f) async {
+  if (f.path != null) {
+    if (!await launchUrl(Uri.file(f.path!))) say('Could not open the file.');
+    return;
+  }
+  await _device.invokeMethod('download', {'url': '${api.url('/api/files/${f.id}')}', 'token': api.token, 'name': f.name});
+  say('Saving to Downloads. Tap the notification to open it.');
+}

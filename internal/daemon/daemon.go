@@ -43,6 +43,7 @@ func Run(ctx context.Context) error {
 		}
 	}()
 
+	a.Store.StopCommands()
 	a.Store.Log("daemon", "started")
 	a.Notifier.Start(ctx, func(in channels.Incoming) { handleIncoming(ctx, a, in) })
 	go scheduler.Run(ctx, a)

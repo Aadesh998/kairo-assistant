@@ -69,6 +69,7 @@ func (s *Scheduler) runJob(parent context.Context, j store.Scheduled) {
 		a.Agent.Handle(ctx, agent.Input{
 			Text:       j.Payload,
 			Origin:     "schedule",
+			Session:    j.Session, // where it was asked, or the schedule's own chat
 			Reason:     "you scheduled this for " + j.RunAt.Format("15:04"),
 			Autonomous: true,
 		})

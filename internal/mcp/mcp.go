@@ -20,7 +20,7 @@ type Tool struct {
 
 type Result struct {
 	Text    string
-	PNG     []byte
+	Image   []byte
 	IsError bool
 }
 
@@ -122,8 +122,8 @@ func serve(parent context.Context, conn net.Conn, tools []Tool, call func(ctx co
 			json.Unmarshal(r.Params, &p)
 			res := call(ctx, p.Name, p.Arguments)
 			content := []map[string]any{{"type": "text", "text": res.Text}}
-			if res.PNG != nil {
-				content = append(content, map[string]any{"type": "image", "data": res.PNG, "mimeType": "image/png"})
+			if res.Image != nil {
+				content = append(content, map[string]any{"type": "image", "data": res.Image, "mimeType": "image/png"})
 			}
 			reply["result"] = map[string]any{"content": content, "isError": res.IsError}
 		default:

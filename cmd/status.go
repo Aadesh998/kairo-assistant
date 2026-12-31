@@ -47,7 +47,7 @@ var statusCmd = &cobra.Command{
 		if cfg.Channels.WhatsApp.Enabled {
 			channels = append(channels, "whatsapp")
 		}
-		voiceText := fmt.Sprintf("wake: Space + K   voice: %s / %s", cfg.Voice.STT, cfg.Voice.TTS)
+		voiceText := "voice: on (Space + K)"
 		if !cfg.Voice.Enabled {
 			voiceText = "voice: off (text only)"
 		}

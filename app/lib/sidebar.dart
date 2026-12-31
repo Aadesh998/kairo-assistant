@@ -16,6 +16,30 @@ const placeNames = {
   'whatsapp': 'WhatsApp',
 };
 
+String titleOf(Session s) => s.title.toLowerCase() == s.id ? placeNames[s.id] ?? s.title : s.title;
+
+/// Asks for a text; null when it was cancelled or left empty.
+Future<String?> askText(BuildContext context, String title, String text, String action, {int lines = 1}) async {
+  final input = TextEditingController(text: text);
+  final out = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: TextField(controller: input, autofocus: true, minLines: 1, maxLines: lines, onSubmitted: lines > 1 ? null : (v) => Navigator.pop(context, v)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, input.text), child: Text(action)),
+      ],
+    ),
+  );
+  return out == null || out.trim().isEmpty ? null : out.trim();
+}
+
+Future<void> renameChat(BuildContext context, Model model, Session s) async {
+  final title = await askText(context, 'Rename chat', titleOf(s), 'Rename');
+  if (title != null) await attempt(() => model.change(s.id, title: title));
+}
+
 class Sidebar extends StatelessWidget {
   const Sidebar({super.key, required this.model, this.onPicked, this.onUnpair});
   final Model model;
@@ -51,7 +75,7 @@ class Sidebar extends StatelessWidget {
               ),
             ),
             _Row(
-              selected: model.openId == null && !model.today,
+              selected: model.openId == null && model.page == null,
               onTap: () => _open(null),
               child: Row(
                 children: [
@@ -61,20 +85,25 @@ class Sidebar extends StatelessWidget {
                 ],
               ),
             ),
-            _Row(
-              selected: model.today,
-              onTap: () {
-                onPicked?.call();
-                attempt(model.showToday);
-              },
-              child: Row(
-                children: [
-                  Icon(Icons.today_outlined, size: 18, color: colors.primary),
-                  const SizedBox(width: 10),
-                  const Text('Today', style: TextStyle(fontWeight: FontWeight.w500)),
-                ],
+            for (final (page, icon, label) in const [
+              ('today', Icons.today_outlined, 'Today'),
+              ('activity', Icons.swap_vert, 'Activity'),
+              ('learned', Icons.lightbulb_outline, 'Learned'),
+            ])
+              _Row(
+                selected: model.page == page,
+                onTap: () {
+                  onPicked?.call();
+                  attempt(() => model.showPage(page));
+                },
+                child: Row(
+                  children: [
+                    Icon(icon, size: 18, color: colors.primary),
+                    const SizedBox(width: 10),
+                    Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
+                  ],
+                ),
               ),
-            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
               child: Text('Recents', style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant)),
@@ -88,7 +117,7 @@ class Sidebar extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
                       child: Text('Chats you start appear here.', style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
                     ),
-                  for (final s in own) _session(s, s.title, colors),
+                  for (final s in own) _session(context, s, colors),
                   if (other.isNotEmpty)
                     Theme(
                       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -98,7 +127,7 @@ class Sidebar extends StatelessWidget {
                         initiallyExpanded: other.any((s) => s.id == model.openId),
                         // A folded chat must not hide a question.
                         subtitle: other.any(_asking) ? Text('Needs you', style: TextStyle(fontSize: 12, color: colors.tertiary)) : null,
-                        children: [for (final s in other) _session(s, placeNames[s.id]!, colors)],
+                        children: [for (final s in other) _session(context, s, colors)],
                       ),
                     ),
                 ],
@@ -129,14 +158,15 @@ class Sidebar extends StatelessWidget {
 
   bool _asking(Session s) => model.approvals.any((a) => a.session == s.id);
 
-  Widget _session(Session s, String title, ColorScheme colors) {
-    final asking = _asking(s);
+  Widget _session(BuildContext context, Session s, ColorScheme colors) {
+    final asking = _asking(s), selected = s.id == model.openId;
     return _Row(
-      selected: s.id == model.openId,
+      selected: selected,
       onTap: () => _open(s.id),
+      onLongPress: () => renameChat(context, model, s),
       child: Row(
         children: [
-          Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          Expanded(child: Text(titleOf(s), maxLines: 1, overflow: TextOverflow.ellipsis)),
           if (asking)
             Text(
               'Needs you',
@@ -147,6 +177,13 @@ class Sidebar extends StatelessWidget {
               dimension: 12,
               child: CircularProgressIndicator(strokeWidth: 2, semanticsLabel: 'Working', color: colors.primary),
             ),
+          if (selected)
+            IconButton(
+              tooltip: 'Rename chat',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => renameChat(context, model, s),
+              icon: const Icon(Icons.edit_outlined, size: 16),
+            ),
         ],
       ),
     );
@@ -154,9 +191,10 @@ class Sidebar extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.selected, required this.onTap, required this.child});
+  const _Row({required this.selected, required this.onTap, this.onLongPress, required this.child});
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   final Widget child;
 
   @override
@@ -172,6 +210,7 @@ class _Row extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(8),
             onTap: onTap,
+            onLongPress: onLongPress,
             child: Container(
               height: touch ? 48 : 36,
               padding: const EdgeInsets.symmetric(horizontal: 12),

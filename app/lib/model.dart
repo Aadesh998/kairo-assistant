@@ -6,13 +6,14 @@ import 'api.dart';
 
 /// Everything on screen. Kairo owns the data; this mirrors it live.
 class Model extends ChangeNotifier {
-  Model(this.api, {this.onNotice, this.onUnpaired}) {
+  Model(this.api, {this.onNotice, this.onUnpaired, this.onSpeak}) {
     _watch();
   }
 
   final Api api;
   final void Function(String text)? onNotice;
   final void Function()? onUnpaired;
+  final void Function(String reply)? onSpeak;
 
   String name = 'Kairo', owner = '';
   List<Session> sessions = [];
@@ -20,7 +21,11 @@ class Model extends ChangeNotifier {
   DateTime? claudeLimitedUntil;
   String? error = 'Connecting…';
 
-  bool today = false; // the Today page is open
+  String? page; // today, activity or learned; null for the chats
+  bool get today => page == 'today';
+  Map<String, dynamic>? activity;
+  List<dynamic>? learned;
+  String? _aloud; // the chat whose next reply is read out, as it was asked by voice
   Map<String, dynamic>? day;
 
   String? openId;
@@ -38,12 +43,17 @@ class Model extends ChangeNotifier {
             case 'hello':
               await refresh();
               await _loadNew();
-              if (today) await loadDay();
+              await loadPage();
             case 'status' || 'approvals':
               await refresh();
               if (today) await loadDay(); // Kairo may have added a task
             case 'today':
               if (today) await loadDay();
+            case 'activity':
+              if (page == 'activity') await loadPage();
+            case 'learned':
+              await reload(); // a rating may have changed on another device
+              if (page == 'learned') await loadPage();
             case 'message':
               if (e['session'] == openId) await _loadNew();
               await refresh();
@@ -83,12 +93,24 @@ class Model extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> showToday() {
+  Future<void> showPage(String name) {
     openId = null;
     messages = [];
-    today = true;
+    page = name;
     notifyListeners();
-    return loadDay();
+    return loadPage();
+  }
+
+  Future<void> loadPage() async {
+    switch (page) {
+      case 'today':
+        return loadDay();
+      case 'activity':
+        activity = await api.call('GET', '/api/activity');
+      case 'learned':
+        learned = await api.call('GET', '/api/memories');
+    }
+    notifyListeners();
   }
 
   Future<void> loadDay() async {
@@ -104,7 +126,7 @@ class Model extends ChangeNotifier {
 
   Future<void> show(String? id) {
     openId = id;
-    today = false;
+    page = null;
     messages = [];
     notifyListeners();
     return _loadNew();
@@ -117,20 +139,47 @@ class Model extends ChangeNotifier {
     final after = messages.lastOrNull?.id ?? 0;
     final list = await api.call('GET', '/api/sessions/$id/messages?after=$after');
     if (id != openId) return;
-    messages = [...messages, for (final m in list) Message(m)];
+    final fresh = [for (final m in list) Message(m)];
+    messages = [...messages, ...fresh];
+    notifyListeners();
+    final reply = fresh.where((m) => m.role == 'assistant').lastOrNull;
+    if (reply != null && _aloud == id) {
+      _aloud = null;
+      onSpeak?.call(reply.text);
+    }
+  });
+
+  /// Loads the open chat again, for changes to messages it already has.
+  Future<void> reload() => _loading = _loading.catchError((_) {}).then((_) async {
+    final id = openId;
+    if (id == null) return;
+    final list = await api.call('GET', '/api/sessions/$id/messages?after=0');
+    if (id != openId) return;
+    messages = [for (final m in list) Message(m)];
     notifyListeners();
   });
 
+  /// Rates a reply (1, -1, or 0 to take it back); returns what Kairo learned.
+  Future<String> rate(Message m, int rating, [String reason = '']) async {
+    final out = await api.call('POST', '/api/messages/${m.id}/feedback', {'rating': rating, 'reason': reason}, const Duration(minutes: 2));
+    await reload();
+    return out['learned'];
+  }
+
   /// Starts a new chat with its first message.
-  Future<void> start(String text, String engine) async {
+  Future<void> start(String text, String engine, {List<int> files = const [], bool aloud = false}) async {
     final id = (await api.call('POST', '/api/sessions'))['id'];
     if (engine != 'auto') await api.call('PATCH', '/api/sessions/$id', {'engine': engine});
-    await api.call('POST', '/api/sessions/$id/messages', {'text': text});
+    if (aloud) _aloud = id;
+    await api.call('POST', '/api/sessions/$id/messages', {'text': text, 'files': files});
     await refresh();
     await show(id);
   }
 
-  Future<void> send(String text) => api.call('POST', '/api/sessions/$openId/messages', {'text': text});
+  Future<void> send(String text, {List<int> files = const [], bool aloud = false}) {
+    if (aloud) _aloud = openId;
+    return api.call('POST', '/api/sessions/$openId/messages', {'text': text, 'files': files});
+  }
 
   Future<void> stop() => api.call('POST', '/api/sessions/$openId/stop');
 

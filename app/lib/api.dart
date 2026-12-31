@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 class Session {
   Session(Map<String, dynamic> j)
@@ -19,18 +20,27 @@ class Message {
   Message(Map<String, dynamic> j)
     : id = j['id'],
       role = j['role'],
-      text = j['text'];
+      text = j['text'],
+      reason = j['reason'] ?? '',
+      rating = j['rating'] ?? 0,
+      files = [for (final f in j['files'] ?? []) FileInfo(f)];
 
-  final int id;
+  final int id, rating; // rating: 1, -1 or 0 for none
   final String role, text; // role: user, assistant or step
+  final String reason; // why Kairo started this request itself
+  final List<FileInfo> files;
+}
+
+class FileInfo {
+  FileInfo(Map<String, dynamic> j) : id = j['id'], name = j['name'], kind = j['kind'], size = j['size'], path = j['path'];
+
+  final int id, size;
+  final String name, kind; // kind: image, pdf, audio or file
+  final String? path; // only on the laptop itself
 }
 
 class Approval {
-  Approval(Map<String, dynamic> j)
-    : id = j['id'],
-      session = j['session'],
-      question = j['question'],
-      reason = j['reason'];
+  Approval(Map<String, dynamic> j) : id = j['id'], session = j['session'], question = j['question'], reason = j['reason'];
 
   final String id, session, question, reason;
 }
@@ -47,8 +57,7 @@ class ApiError implements Exception {
 /// Tailscale with the token this device got when it was paired.
 class Api {
   Api.local(String socket) : _base = Uri.parse('http://kairo'), _token = null {
-    _http.connectionFactory = (uri, proxyHost, proxyPort) =>
-        Socket.startConnect(InternetAddress(socket, type: InternetAddressType.unix), 0);
+    _http.connectionFactory = (uri, proxyHost, proxyPort) => Socket.startConnect(InternetAddress(socket, type: InternetAddressType.unix), 0);
   }
 
   Api.remote(String address, String token) : _base = Uri.parse('http://$address'), _token = token;
@@ -77,6 +86,26 @@ class Api {
       throw ApiError(response.statusCode, text.trim());
     }
     return response;
+  }
+
+  String? get token => _token;
+  Uri url(String path) => _base.resolve(path);
+
+  Future<FileInfo> upload(String name, int size, Stream<List<int>> data) async {
+    final request = await _http.openUrl('POST', _base.resolve('/api/files?name=${Uri.encodeQueryComponent(name)}'));
+    if (_token != null) request.headers.set('Authorization', 'Bearer $_token');
+    request.contentLength = size;
+    await request.addStream(data);
+    final response = await request.close();
+    final text = await utf8.decodeStream(response);
+    if (response.statusCode >= 300) throw ApiError(response.statusCode, text.trim());
+    return FileInfo(jsonDecode(text));
+  }
+
+  Future<Uint8List> bytes(int file) async {
+    final out = BytesBuilder(copy: false);
+    await (await _open('GET', '/api/files/$file')).forEach(out.add);
+    return out.takeBytes();
   }
 
   Future<dynamic> call(String method, String path, [Object? body, Duration timeout = const Duration(seconds: 20)]) => () async {

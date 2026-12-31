@@ -14,6 +14,8 @@ type Message struct {
 	Role string
 	Text string
 	At   time.Time
+
+	Reason string // why Kairo started this request itself
 }
 
 func (s *Store) AddMemory(kind, text string) (int64, error) {
@@ -26,6 +28,20 @@ func (s *Store) AddMemory(kind, text string) (int64, error) {
 
 func (s *Store) Memories(limit int) ([]Memory, error) {
 	return s.queryMemories(`SELECT id, kind, text FROM memories ORDER BY id DESC LIMIT ?`, limit)
+}
+
+// Rules are the owner's corrections and preferences, newest first.
+func (s *Store) Rules(limit int) ([]Memory, error) {
+	return s.queryMemories(`SELECT id, kind, text FROM memories WHERE kind = 'rule' ORDER BY id DESC LIMIT ?`, limit)
+}
+
+func (s *Store) Facts(limit int) ([]Memory, error) {
+	return s.queryMemories(`SELECT id, kind, text FROM memories WHERE kind != 'rule' ORDER BY id DESC LIMIT ?`, limit)
+}
+
+func (s *Store) SetMemory(id int64, text string) error {
+	_, err := s.db.Exec(`UPDATE memories SET text = ? WHERE id = ?`, text, id)
+	return err
 }
 
 func (s *Store) SearchMemories(query string) ([]Memory, error) {
@@ -67,14 +83,14 @@ func (s *Store) AddMessage(thread, role, text string) int64 {
 // RecentMessages returns the last user and assistant messages, oldest first.
 func (s *Store) RecentMessages(thread string, limit int) ([]Message, error) {
 	return s.queryMessages(
-		`SELECT id, role, text, at FROM (SELECT * FROM messages WHERE thread = ? AND role != 'step' ORDER BY id DESC LIMIT ?) ORDER BY id`,
+		`SELECT id, role, text, at, reason FROM (SELECT * FROM messages WHERE thread = ? AND role != 'step' ORDER BY id DESC LIMIT ?) ORDER BY id`,
 		thread, limit)
 }
 
 // MessagesAfter returns the last messages newer than id with their steps, oldest first.
 func (s *Store) MessagesAfter(thread string, id int64, limit int) ([]Message, error) {
 	return s.queryMessages(
-		`SELECT id, role, text, at FROM (SELECT * FROM messages WHERE thread = ? AND id > ? ORDER BY id DESC LIMIT ?) ORDER BY id`,
+		`SELECT id, role, text, at, reason FROM (SELECT * FROM messages WHERE thread = ? AND id > ? ORDER BY id DESC LIMIT ?) ORDER BY id`,
 		thread, id, limit)
 }
 
@@ -88,7 +104,7 @@ func (s *Store) queryMessages(query string, args ...any) ([]Message, error) {
 	for rows.Next() {
 		var m Message
 		var at string
-		if err := rows.Scan(&m.ID, &m.Role, &m.Text, &at); err != nil {
+		if err := rows.Scan(&m.ID, &m.Role, &m.Text, &at, &m.Reason); err != nil {
 			return nil, err
 		}
 		m.At = parseTime(at)
@@ -129,7 +145,7 @@ func (s *Store) LongThreads(max int) ([]string, error) {
 // OldestMessages returns the messages not yet summarized, except the newest keep.
 func (s *Store) OldestMessages(thread string, keep int) ([]Message, error) {
 	return s.queryMessages(
-		`SELECT id, role, text, at FROM messages WHERE thread = ?1 AND role != 'step'
+		`SELECT id, role, text, at, reason FROM messages WHERE thread = ?1 AND role != 'step'
 		 AND id > (SELECT compacted_id FROM sessions WHERE id = ?1)
 		 AND id NOT IN (SELECT id FROM messages WHERE thread = ?1 AND role != 'step' ORDER BY id DESC LIMIT ?2) ORDER BY id`,
 		thread, keep)

@@ -76,7 +76,7 @@ func Build(withVoice bool) (*App, error) {
 	a.Calendar = &calendar.Client{Config: cfg.Calendar, Store: s}
 	policy.Protect(cfg.Guardrails.ProtectedPaths)
 	library := skills.Load(cfg.Skills)
-	registry := tools.New(tools.Deps{Config: cfg, Store: s, Calendar: a.Calendar, Notify: a.Update, StopJobs: a.StopJobs, Skills: library, SendFile: a.SendFile})
+	registry := tools.New(tools.Deps{Config: cfg, Store: s, Calendar: a.Calendar, Notify: a.Update, StopJobs: a.StopJobs, Skills: library, SendFile: a.SendFile, Post: func(session, text string) { a.Agent.Post(session, text) }})
 	brain := &llm.Client{Model: cfg.Model, Effort: cfg.Effort, CodexModel: cfg.CodexModel}
 	a.LLM = brain
 	fast := jev.New(cfg.Jev.Model)
@@ -135,6 +135,7 @@ func (a *App) SendFile(ctx context.Context, path, caption string) (string, error
 		if err := a.Notifier.SendFile(ctx, path, caption); err != nil {
 			return "", err
 		}
+		a.logSent(ctx, path, info.Size())
 		return fmt.Sprintf("sent %s (%d MB) to the owner's phone", filepath.Base(path), info.Size()>>20), nil
 	}
 	a.Store.Log("tool", fmt.Sprintf("uploading %s (%d MB) to Google Drive", filepath.Base(path), info.Size()>>20))
@@ -142,12 +143,20 @@ func (a *App) SendFile(ctx context.Context, path, caption string) (string, error
 	if err != nil {
 		return "", err
 	}
+	a.logSent(ctx, path, info.Size())
 	text := fmt.Sprintf("📎 %s (%d MB, too big for Telegram)\nOpen it from your Google Drive: %s", filepath.Base(path), info.Size()>>20, link)
 	if caption != "" {
 		text = caption + "\n" + text
 	}
 	a.Notifier.Send(ctx, channels.Update{Text: text, Urgent: true})
 	return "uploaded to the owner's Google Drive and sent the link: " + link, nil
+}
+
+// logSent puts a file that went to the phone in the transfer log and its chat.
+func (a *App) logSent(ctx context.Context, path string, size int64) {
+	name := filepath.Base(path)
+	a.Store.AddFile(store.File{Session: tools.SessionOf(ctx), Way: store.ToPhone, Name: name, Path: path, Kind: tools.FileKind(name), Size: size})
+	a.Events.Publish(chat.Event{Kind: "activity"})
 }
 
 func (a *App) StopJobs() int {

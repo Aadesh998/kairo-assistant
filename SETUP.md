@@ -20,7 +20,7 @@ Do these steps once, in order. Each step ends with a **Check** so you know it wo
 ## 1. Install packages
 
 ```bash
-sudo pacman -S --needed go gcc pipewire wtype grim keyd whisper-cpp
+sudo pacman -S --needed go gcc pipewire wtype grim keyd whisper-cpp ffmpeg poppler
 ```
 
 | Package | Used for |
@@ -28,10 +28,11 @@ sudo pacman -S --needed go gcc pipewire wtype grim keyd whisper-cpp
 | `go`, `gcc` | Building Kairo (the orb window needs a C compiler) |
 | `wtype`, `grim` | Typing and screenshots |
 | `keyd` | The Space + K hotkey |
-| `whisper-cpp` | Optional local speech-to-text |
+| `whisper-cpp` | Speech to text on this computer |
+| `ffmpeg`, `poppler` | Read images, audio and PDFs you attach |
 
 Optional extras:
-- `yay -S piper-tts`: a fully local voice
+- `uv tool install piper-tts`, then `make models`: Kairo's voice
 - **Claude Code** (`claude`) and/or **Codex**, so Kairo can hand off coding work
 - The **ECC** skill library cloned to `~/Documents/research/ECC`
 
@@ -56,7 +57,6 @@ kairo init            # creates ~/.kairo with config.yaml, persona.yaml, .env, s
 Open `~/.kairo/.env` and paste your keys after the `=`:
 
 ```
-ELEVENLABS_API_KEY=       required for voice: elevenlabs.io → Profile → API keys
 TYPESAFE_API_KEY=         optional: Jev fast decisions (typesafe.ai)
 GOOGLE_CLIENT_ID=         step 5
 GOOGLE_CLIENT_SECRET=     step 5
@@ -276,7 +276,7 @@ systemctl --user restart kairo   # after editing config.yaml, persona.yaml or .e
 |---|---|
 | Space + K does nothing | `systemctl status keyd`, check step 7 bindings, `kairo status` |
 | Kairo doesn't hear you | `kairo mic`; lower `voice.silence_level` or set `voice.mic` (`wpctl status` lists inputs) |
-| No voice reply | Check `ELEVENLABS_API_KEY`; `kairo activity -n 20` |
+| No voice reply | Check that `piper` runs and `make models` was done; `kairo activity -n 20` |
 | Telegram silent | `kairo channels telegram-setup`, restart Kairo, and make sure no other app uses the token |
 | Google error 400 / not signed in | Step 5 (Desktop app, test user, use Chrome), then `kairo google login` |
 | Mail or Calendar stops after a week | Publish the Google app (step 5a) |

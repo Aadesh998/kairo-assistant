@@ -43,10 +43,13 @@ ThemeData kairoTheme(Brightness mode) {
     fontFamily: 'Inter',
     splashFactory: NoSplash.splashFactory,
     dividerTheme: DividerThemeData(color: colors.outlineVariant, space: 1, thickness: 1),
-    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating, width: 420),
+    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
     popupMenuTheme: PopupMenuThemeData(
       color: colors.surfaceContainerHigh,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: colors.outlineVariant)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
     ),
   );
 }

@@ -35,13 +35,13 @@ func scheduleTools(s *store.Store, stopJobs func() int) []Tool {
 				if err != nil {
 					return Result{}, err
 				}
-				id, err := s.AddScheduled(at, "join", str(in, "title"), str(in, "url"))
+				id, err := s.AddScheduled(at, "join", str(in, "title"), str(in, "url"), SessionOf(ctx))
 				return Result{Text: fmt.Sprintf("job #%d: will join %s at %s", id, str(in, "url"), at.Format("Mon 15:04"))}, err
 			},
 		},
 		{
 			Name:        "schedule_instruction",
-			Description: "Do something at a later time: the instruction is given to Kairo at that time and run like a normal request. Use this instead of shell timers or sleep.",
+			Description: "Do something at a later time: the instruction is given to Kairo at that time and run like a normal request in this same chat. Use this instead of shell timers or sleep.",
 			Params: map[string]any{
 				"at":          prop("string", "When: 'HH:MM', 'YYYY-MM-DD HH:MM' or a duration like '30m'"),
 				"instruction": prop("string", "What Kairo should do at that time"),
@@ -52,7 +52,7 @@ func scheduleTools(s *store.Store, stopJobs func() int) []Tool {
 				if err != nil {
 					return Result{}, err
 				}
-				id, err := s.AddScheduled(at, "instruction", firstLine(str(in, "instruction")), str(in, "instruction"))
+				id, err := s.AddScheduled(at, "instruction", firstLine(str(in, "instruction")), str(in, "instruction"), SessionOf(ctx))
 				return Result{Text: fmt.Sprintf("job #%d scheduled for %s", id, at.Format("Mon 15:04"))}, err
 			},
 		},

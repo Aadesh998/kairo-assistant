@@ -9,14 +9,14 @@ import 'theme.dart';
 
 typedef Json = Map<String, dynamic>;
 
-const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const _days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-String _two(int n) => '$n'.padLeft(2, '0');
-String _clock(DateTime t) => '${_two(t.hour)}:${_two(t.minute)}';
-String _date(DateTime t) => '${t.year}-${_two(t.month)}-${_two(t.day)}';
+String two(int n) => '$n'.padLeft(2, '0');
+String clock(DateTime t) => '${two(t.hour)}:${two(t.minute)}';
+String _date(DateTime t) => '${t.year}-${two(t.month)}-${two(t.day)}';
 DateTime _time(Object? text) => DateTime.parse(text as String).toLocal();
-String _dayName(DateTime t) => '${_days[t.weekday - 1]}, ${t.day} ${_months[t.month - 1]}';
+String _dayName(DateTime t) => '${_days[t.weekday - 1]}, ${t.day} ${months[t.month - 1]}';
 
 /// The owner's day: meetings, to-dos, mail, health and the daily report.
 class TodayPage extends StatelessWidget {
@@ -65,8 +65,8 @@ class TodayPage extends StatelessWidget {
   }
 }
 
-class _Section extends StatelessWidget {
-  const _Section(this.title, {this.note = '', this.actions = const [], required this.children});
+class Section extends StatelessWidget {
+  const Section(this.title, {super.key, this.note = '', this.actions = const [], required this.children});
   final String title, note;
   final List<Widget> actions, children;
 
@@ -89,17 +89,32 @@ class _Section extends StatelessWidget {
             height: 44,
             child: Row(
               children: [
-                Semantics(
-                  header: true,
-                  child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                ),
-                const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    note,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        flex: 3,
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        flex: 2,
+                        child: Text(
+                          note,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 ...actions,
@@ -113,14 +128,14 @@ class _Section extends StatelessWidget {
   }
 }
 
-Widget _quiet(BuildContext context, String text) => Padding(
+Widget quiet(BuildContext context, String text) => Padding(
   padding: const EdgeInsets.only(top: 4, bottom: 6, right: 10),
   child: Text(text, style: TextStyle(height: 1.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
 );
 
 /// A time or label on the left, a title and a smaller line beside it.
-class _Line extends StatelessWidget {
-  const _Line({required this.lead, required this.title, this.detail = '', this.trailing, this.below, this.faded = false, this.struck = false});
+class Line extends StatelessWidget {
+  const Line({super.key, required this.lead, required this.title, this.detail = '', this.trailing, this.below, this.faded = false, this.struck = false});
   final Widget lead;
   final String title, detail;
   final Widget? trailing, below;
@@ -168,19 +183,19 @@ class _Meetings extends StatelessWidget {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final events = (day['events'] as List).cast<Json>();
-    return _Section(
+    return Section(
       'Meetings',
       note: events.isEmpty ? '' : '${events.length}',
       children: [
-        if (events.isEmpty) _quiet(context, day['calendar_on'] ? 'Nothing on your calendar today.' : 'Calendar is off. Turn it on in ~/.kairo/config.yaml.'),
+        if (events.isEmpty) quiet(context, day['calendar_on'] ? 'Nothing on your calendar today.' : 'Calendar is off. Turn it on in ~/.kairo/config.yaml.'),
         for (final e in events)
-          _Line(
+          Line(
             lead: SizedBox(
               width: 64,
-              child: Text(e['all_day'] ? 'All day' : _clock(_time(e['start'])), style: const TextStyle(fontSize: 14, height: 1.5, fontWeight: FontWeight.w600)),
+              child: Text(e['all_day'] ? 'All day' : clock(_time(e['start'])), style: const TextStyle(fontSize: 14, height: 1.5, fontWeight: FontWeight.w600)),
             ),
             title: e['title'],
-            detail: [if (!e['all_day']) 'Until ${_clock(_time(e['end']))}', if (e['location'] != '') e['location']].join(', '),
+            detail: [if (!e['all_day']) 'Until ${clock(_time(e['end']))}', if (e['location'] != '') e['location']].join(', '),
             faded: _time(e['end']).isBefore(now),
             trailing: e['link'] == '' || _time(e['end']).isBefore(now)
                 ? null
@@ -224,7 +239,7 @@ class _TasksState extends State<_Tasks> {
     final text = title.text.trim();
     if (text.isEmpty) return;
     final at = due;
-    if (await attempt(() => widget.model.edit('POST', '/api/tasks', {'title': text, 'due': at == null ? '' : '${_date(at)} ${_clock(at)}'}))) {
+    if (await attempt(() => widget.model.edit('POST', '/api/tasks', {'title': text, 'due': at == null ? '' : '${_date(at)} ${clock(at)}'}))) {
       title.clear();
       if (mounted) setState(() => due = null);
     }
@@ -233,7 +248,7 @@ class _TasksState extends State<_Tasks> {
   String _due(Json t) {
     if (t['due'] == null) return t['mail'] ? 'From your mail' : '';
     final at = _time(t['due']), now = DateTime.now();
-    final when = _date(at) == _date(now) ? 'Today ${_clock(at)}' : '${at.day} ${_months[at.month - 1]}, ${_clock(at)}';
+    final when = _date(at) == _date(now) ? 'Today ${clock(at)}' : '${at.day} ${months[at.month - 1]}, ${clock(at)}';
     return [if (!t['done'] && at.isBefore(now)) 'Overdue: $when' else when, if (t['mail']) 'from your mail'].join(', ');
   }
 
@@ -242,12 +257,12 @@ class _TasksState extends State<_Tasks> {
     final colors = Theme.of(context).colorScheme;
     final tasks = (widget.day['tasks'] as List).cast<Json>();
     final done = tasks.where((t) => t['done']).length;
-    return _Section(
+    return Section(
       'To-do',
       note: tasks.isEmpty ? '' : '$done of ${tasks.length} done',
       children: [
         for (final t in tasks)
-          _Line(
+          Line(
             lead: Padding(
               padding: const EdgeInsets.only(right: 12),
               child: SizedBox.square(
@@ -264,7 +279,7 @@ class _TasksState extends State<_Tasks> {
             faded: t['done'],
             struck: t['done'],
           ),
-        if (tasks.isEmpty) _quiet(context, 'Nothing to do. Add a task below, or ask Kairo to remind you of something.'),
+        if (tasks.isEmpty) quiet(context, 'Nothing to do. Add a task below, or ask Kairo to remind you of something.'),
         Row(
           children: [
             Expanded(
@@ -273,7 +288,7 @@ class _TasksState extends State<_Tasks> {
                 onSubmitted: (_) => _add(),
                 decoration: InputDecoration(
                   hintText: 'Add a task',
-                  helperText: due == null ? null : 'Reminds you ${due!.day} ${_months[due!.month - 1]} at ${_clock(due!)}',
+                  helperText: due == null ? null : 'Reminds you ${due!.day} ${months[due!.month - 1]} at ${clock(due!)}',
                   border: InputBorder.none,
                   hintStyle: TextStyle(color: colors.onSurfaceVariant),
                 ),
@@ -355,13 +370,13 @@ class _Health extends StatelessWidget {
     final active = habits.where((h) => h['on']);
     final all = active.fold(0, (n, h) => n + (h['times'] as List).length);
     final done = active.fold(0, (n, h) => n + (h['times'] as List).where((h['done'] as List).contains).length);
-    return _Section(
+    return Section(
       'Health',
       note: all == 0 ? '' : '$done of $all done',
       actions: [IconButton(tooltip: 'Add a health reminder', onPressed: () => _edit(context), icon: const Icon(Icons.add, size: 22))],
       children: [
         if (habits.isEmpty) ...[
-          _quiet(
+          quiet(
             context,
             'Get a message when it is time to drink water, eat, stretch, exercise, care for your skin and sleep. Start with a general plan and change any time or message.',
           ),
@@ -371,7 +386,7 @@ class _Health extends StatelessWidget {
           ),
         ],
         for (final h in habits)
-          _Line(
+          Line(
             lead: const SizedBox(),
             title: h['title'],
             detail: h['on'] ? h['note'] : 'Paused',
@@ -416,15 +431,12 @@ class _Mails extends StatelessWidget {
       'Important': mails.where((m) => !top(m) && m['importance'] == 'important'),
       'Can wait': mails.where((m) => !top(m) && m['importance'] != 'important'),
     };
-    return _Section(
+    return Section(
       'Mail',
       note: mails.isEmpty ? '' : 'Last 3 days',
       children: [
         if (mails.isEmpty)
-          _quiet(
-            context,
-            day['mail_on'] ? 'No new mail. Newsletters and promotions are left out.' : 'Mail sorting is off. Turn it on in ~/.kairo/config.yaml.',
-          ),
+          quiet(context, day['mail_on'] ? 'No new mail. Newsletters and promotions are left out.' : 'Mail sorting is off. Turn it on in ~/.kairo/config.yaml.'),
         for (final MapEntry(key: name, value: list) in groups.entries)
           if (list.isNotEmpty) ...[
             Padding(
@@ -435,7 +447,7 @@ class _Mails extends StatelessWidget {
               ),
             ),
             for (final m in list)
-              _Line(
+              Line(
                 lead: const SizedBox(),
                 title: m['subject'],
                 detail: [(m['from'] as String).split(' <').first, if (m['summary'] != '' && m['summary'] != m['subject']) m['summary']].join(': '),
@@ -527,7 +539,7 @@ class _ReportState extends State<_Report> {
   @override
   Widget build(BuildContext context) {
     final today = _date(day) == _date(DateTime.now());
-    return _Section(
+    return Section(
       'Daily report',
       note: today ? 'Today' : _dayName(day),
       actions: [
@@ -548,7 +560,7 @@ class _ReportState extends State<_Report> {
             ),
           )
         else if (text.isEmpty)
-          _quiet(context, 'Kairo writes a draft from your finished tasks, meetings, commits and chats. You check it and share it yourself.')
+          quiet(context, 'Kairo writes a draft from your finished tasks, meetings, commits and chats. You check it and share it yourself.')
         else
           Padding(padding: const EdgeInsets.only(right: 10), child: Formatted(text, small: true)),
         const SizedBox(height: 10),

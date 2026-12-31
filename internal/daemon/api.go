@@ -110,26 +110,34 @@ func addSessionRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 			return
 		}
 		out := []any{}
+		ratings, files := a.Store.Ratings(s.ID), a.Store.SessionFiles(s.ID)
 		for _, m := range list {
-			out = append(out, map[string]any{"id": m.ID, "role": m.Role, "text": m.Text, "at": m.At})
+			one := map[string]any{"id": m.ID, "role": m.Role, "text": m.Text, "at": m.At, "reason": m.Reason, "rating": ratings[m.ID]}
+			attached := []any{}
+			for _, f := range files[m.ID] {
+				attached = append(attached, fileJSON(f, r))
+			}
+			one["files"] = attached
+			out = append(out, one)
 		}
 		writeJSON(w, out)
 	})
 	mux.HandleFunc("POST /api/sessions/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
 		s, ok := session(w, r)
 		var in struct {
-			Text string `json:"text"`
+			Text  string  `json:"text"`
+			Files []int64 `json:"files"`
 		}
 		if !ok || !readJSON(w, r, &in) {
 			return
 		}
-		if strings.TrimSpace(in.Text) == "" {
+		if strings.TrimSpace(in.Text) == "" && len(in.Files) == 0 {
 			http.Error(w, "empty message", http.StatusBadRequest)
 			return
 		}
-		phone := r.Header.Get("Authorization") != "" // the desktop app needs no token
+		phone := fromPhone(r)
 		go func() {
-			reply := a.Agent.Handle(ctx, agent.Input{Text: in.Text, Origin: "app", Session: s.ID})
+			reply := a.Agent.Handle(ctx, agent.Input{Text: in.Text, Origin: "app", Session: s.ID, Files: in.Files})
 			if now, err := a.Store.Session(s.ID); phone && reply != "" && err == nil {
 				a.Alert(s.ID, now.Title, reply)
 			}

@@ -39,7 +39,7 @@ var scheduleJoinCmd = &cobra.Command{
 			return err
 		}
 		return withStore(func(s *store.Store) error {
-			id, err := s.AddScheduled(at, "join", scheduleTitle, args[0])
+			id, err := s.AddScheduled(at, "join", scheduleTitle, args[0], "")
 			fmt.Printf("job #%d: Kairo will join %s at %s\n", id, args[0], at.Format("Mon 02 Jan 15:04"))
 			return err
 		})

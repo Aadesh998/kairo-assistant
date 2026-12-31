@@ -24,11 +24,6 @@ voice:
     - kairo sleep
     - cairo sleep
   idle_seconds: 60
-  stt: elevenlabs
-  tts: elevenlabs
-  elevenlabs_voice_id: 21m00Tcm4TlvDq8ikWAM
-  elevenlabs_tts_model: eleven_flash_v2_5
-  elevenlabs_stt_model: scribe_v1
   whisper_bin: whisper-cli
   whisper_model: ~/.kairo/models/ggml-base.en.bin
   piper_bin: piper

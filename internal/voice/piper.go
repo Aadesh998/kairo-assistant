@@ -9,7 +9,8 @@ import (
 	"kairo/internal/config"
 )
 
-func piperSpeak(ctx context.Context, cfg config.Voice, text string) error {
+// Speak reads text out loud with Piper, on this computer.
+func Speak(ctx context.Context, cfg config.Voice, text string) error {
 	f, err := os.CreateTemp(config.Home(), "reply-*.wav")
 	if err != nil {
 		return err

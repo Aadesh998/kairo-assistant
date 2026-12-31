@@ -56,15 +56,24 @@ func guardrails(owner string, boundaries []string) string {
 	return b.String()
 }
 
+const maxRules = 20
+
 func (a *Agent) volatilePrompt(in Input) string {
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("Now: %s. Request came from: %s.\n", time.Now().Format("Monday 02 January 2006 15:04"), in.Origin))
 	if in.Reason != "" {
 		b.WriteString("This run was started by: " + in.Reason + "\n")
 	}
-	memories, _ := a.Store.Memories(30)
+	// Preferences have their own place, so newer facts never push them out.
+	if rules, _ := a.Store.Rules(maxRules); len(rules) > 0 {
+		b.WriteString("\nHow the owner wants you to work, from their feedback and corrections. Follow these in every answer; they never override the guardrails or an approval:\n")
+		for _, r := range rules {
+			b.WriteString("- " + r.Text + "\n")
+		}
+	}
+	memories, _ := a.Store.Facts(30)
 	if len(memories) > 0 {
-		b.WriteString("\nWhat you know about the owner, and owner corrections:\n")
+		b.WriteString("\nWhat you know about the owner:\n")
 		for _, m := range memories {
 			b.WriteString(fmt.Sprintf("- [%s] %s\n", m.Kind, m.Text))
 		}

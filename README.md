@@ -76,7 +76,7 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
 | Brain | Claude Code, and Codex when Claude's limit is reached, both on your own subscription. Kairo's tools reach them over MCP; their built-in tools are off |
 | Desktop and phone apps | Flutter (one codebase in `app/`), over a local socket or Tailscale |
 | Fast decisions | Jev, TypeSafe AI's System One model |
-| Voice | ElevenLabs speech-to-text and voice (or local whisper.cpp + Piper) |
+| Voice | whisper.cpp and Piper on the laptop, Android's own speech on the phone |
 | Orb window | Ebiten (transparent, draggable) |
 | Storage | SQLite (pure Go) in `~/.kairo/kairo.db` |
 | Channels | Telegram Bot API, Slack Socket Mode, WhatsApp (whatsmeow) |
@@ -92,14 +92,13 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
 - **Go 1.23+** and a C compiler (`gcc`), needed for the orb window
 - Packages:
   ```bash
-  sudo pacman -S --needed go gcc pipewire wtype grim keyd whisper-cpp
+  sudo pacman -S --needed go gcc pipewire wtype grim keyd whisper-cpp ffmpeg poppler
   ```
-  Optional: `yay -S piper-tts` for a fully local voice
+  For voice: `uv tool install piper-tts`, then `make models`
 - Accounts and keys:
 
   | Key | Required? | Where to get it |
   |---|---|---|
-  | `ELEVENLABS_API_KEY` | Required for the default voice | elevenlabs.io → Profile → API keys |
   | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | For Gmail and Calendar | Google Cloud Console (see SETUP.md) |
   | `TELEGRAM_BOT_TOKEN` | For phone control | @BotFather in Telegram |
   | `TYPESAFE_API_KEY` | Optional (Jev) | typesafe.ai (early access) |
@@ -153,7 +152,7 @@ Everything lives in `~/.kairo/` (change the location with `KAIRO_HOME`).
 | top level | `name`, `owner`, `model` (default `claude-opus-5-5`), `effort`, `codex_model`, `max_tool_calls` (per request) |
 | `remote` | `enabled`, `port`: lets the phone app connect over Tailscale |
 | `delegates` | Worker agents and their command lines (`{task}` is replaced by the instructions). `default_delegate` picks one. |
-| `voice` | `stt` / `tts`: `elevenlabs`, or `whisper` / `piper` for local. Also `elevenlabs_voice_id`, `idle_seconds` (sleep after silence), `silence_level` (mic sensitivity), `mic` (which input device), `sleep_phrases` |
+| `voice` | `whisper_model`, `piper_model`, `language`, `idle_seconds` (sleep after silence), `silence_level` (mic sensitivity), `mic` (which input device), `sleep_phrases` |
 | `jev` | `model`, `threshold` |
 | `mail` | `enabled`, `address`, `server`, `mailbox` |
 | `calendar` | `enabled`, `remind_minutes`, `join_meetings`, `ask_before_join`, `ask_minutes_before`, `if_no_answer` (`join_muted` / `notify_only` / `skip`) |
@@ -215,6 +214,14 @@ To connect the phone:
 - **Health** starts with a general daily plan (water, meals, skin care, stretching, exercise, sleep). Change it there or by asking Kairo.
 - **Daily report** is drafted at `report.at` from finished tasks, meetings, your git commits in the `persona.yaml` projects and your requests. Nothing is sent to anyone: check it, then copy it.
 - The phone keeps the next two days of health, task and meeting reminders and rings by itself, so they arrive while the computer is off.
+
+**In a chat** (desktop and phone):
+- **+** attaches images, PDFs and audio, up to 100 MB each. Claude sees the image, reads the PDF, or gets a transcript of the audio. Uploads stay in `~/.kairo/files`.
+- **Mic** turns your speech into text in the message box, so you can fix it before sending. The reply is then read out loud. Claude Code's own `/voice` cannot be used here: it only works inside its terminal.
+- **👍 / 👎** teach Kairo how you want it to work. A 👎 becomes one preference; a 👍 only when it shows a clear one. The newest 20 go with every request, on Claude and Codex. Tap again to undo. Praise never gives permission: only Allow and Deny do that. "You should have asked me first" makes Kairo ask again.
+- The pencil next to a chat's name renames it.
+
+**Learned** lists everything Kairo learned, to change or forget. **Activity** shows which chats are working now, every file between phone and laptop, and every command with its chat and result. Something scheduled from a chat runs in that chat.
 
 The phone app notifies you even when it's closed: questions that need your OK, replies to requests you sent from the phone, and everything Kairo sends to Telegram. Tap one to open its chat. Allow notifications and "always run in background" when Android asks. The phone listens to your computer directly over Tailscale, without Google's push service, so Android keeps a small "Listening for alerts" entry. Alerts missed while the phone was offline arrive when it reconnects (the latest 20, up to a week old).
 
@@ -342,8 +349,8 @@ Skills are `SKILL.md` playbooks, the same format as Claude Code and ECC.
 
 | Data | Goes to | When |
 |---|---|---|
-| Microphone audio | ElevenLabs (or nowhere with `stt: whisper`) | Only after Space + K, until Kairo sleeps. While Kairo is asleep the mic is off. |
-| Kairo's spoken replies | ElevenLabs (or nowhere with `tts: piper`) | When Kairo speaks |
+| Microphone audio | Nowhere from the laptop. On the phone, Android's speech service (usually Google) | Only after Space + K, until Kairo sleeps. While Kairo is asleep the mic is off. |
+| Kairo's spoken replies | Nowhere | When Kairo speaks |
 | Your request text, tool results, screenshots you ask about | Anthropic (Claude) | Every request |
 | The same, with the recent conversation | OpenAI (Codex) | When Claude's limit is reached, or the session is set to Codex |
 | Short text snippets (your messages, mail summaries) | TypeSafe (Jev) | Only if `TYPESAFE_API_KEY` is set |
@@ -373,7 +380,7 @@ kairo/
 │   │                           tasks, schedule, calendar, mail, memory, skills, delegate
 │   ├── policy/                 safe / ask / never rules and protected paths
 │   ├── approval/               asks you with an orb card, phone or terminal
-│   ├── voice/                  mic, session (Space + K, announce, interrupt), ElevenLabs / whisper / Piper
+│   ├── voice/                  mic, session (Space + K, announce, interrupt), whisper / Piper
 │   ├── orb/                    orb renderer, frames and window
 │   ├── channels/               Telegram, Slack, WhatsApp and the notifier
 │   ├── scheduler/              routine, reminders, calendar, meetings, scheduled jobs
@@ -400,7 +407,7 @@ kairo/
 |---|---|
 | Space + K does nothing | `systemctl status keyd`, check the F13 lines in `~/.config/hypr/bindings.lua`, and run `kairo status` |
 | Orb opens but Kairo doesn't hear you | `kairo mic`; lower `voice.silence_level` or set `voice.mic` (see `wpctl status`) |
-| No voice reply | Check `ELEVENLABS_API_KEY`; run `kairo activity -n 20` for errors |
+| No voice reply | Check that `piper` runs and the models exist (`make models`); run `kairo activity -n 20` for errors |
 | Telegram doesn't answer | `kairo channels telegram-setup`, then restart. Make sure no other app uses the same bot token. |
 | `not signed in to Google` | `kairo google login` |
 | Google sign-in shows error 400 | Use Chrome, not Brave (Shields break it); the OAuth client must be a **Desktop app** and you must be a test user |
@@ -422,7 +429,7 @@ make build      # go build
 make vet        # go vet
 make test       # Go and Flutter tests
 make install    # build + copy to ~/.local/bin (works while Kairo is running)
-make models     # local whisper + Piper models (only for the local voice)
+make models     # local whisper + Piper models (for voice)
 make hotkey     # install the keyd Space + K mapping
 systemctl --user restart kairo   # run the new build
 ```

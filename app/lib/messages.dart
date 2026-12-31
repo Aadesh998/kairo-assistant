@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'device.dart';
 import 'main.dart';
+import 'model.dart';
 import 'theme.dart';
 
 /// Breaks one long block of text into short paragraphs. No word changes.
@@ -23,8 +25,9 @@ String readable(String text) {
 
 /// A request. Long ones are folded; [by] names one that Kairo wrote itself.
 class UserMessage extends StatefulWidget {
-  const UserMessage(this.text, {super.key, this.by});
-  final String text;
+  const UserMessage(this.message, {super.key, required this.api, this.by});
+  final Message message;
+  final Api api;
   final String? by;
   @override
   State<UserMessage> createState() => _UserMessageState();
@@ -36,7 +39,7 @@ class _UserMessageState extends State<UserMessage> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final text = readable(widget.text), long = text.length > 420 || '\n'.allMatches(text).length > 9;
+    final text = readable(widget.message.text), long = text.length > 420 || '\n'.allMatches(text).length > 9;
     return Align(
       alignment: widget.by == null ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -56,16 +59,18 @@ class _UserMessageState extends State<UserMessage> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(
-                  widget.by!,
+                  widget.by![0].toUpperCase() + widget.by!.substring(1),
                   style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: colors.primary),
                 ),
               ),
-            Text(
-              text,
-              maxLines: long && !open ? 6 : null,
-              overflow: long && !open ? TextOverflow.ellipsis : null,
-              style: const TextStyle(fontSize: 15, height: 1.5),
-            ),
+            if (widget.message.files.isNotEmpty) Files(widget.message.files, api: widget.api),
+            if (text.isNotEmpty)
+              Text(
+                text,
+                maxLines: long && !open ? 6 : null,
+                overflow: long && !open ? TextOverflow.ellipsis : null,
+                style: const TextStyle(fontSize: 15, height: 1.5),
+              ),
             if (long)
               TextButton(
                 style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: Alignment.centerLeft),
@@ -131,31 +136,218 @@ class Formatted extends StatelessWidget {
   }
 }
 
-class Reply extends StatelessWidget {
-  const Reply(this.text, {super.key});
-  final String text;
+/// What can be wrong with a reply. The first one also makes Kairo ask next time.
+const _wrong = ['You should have asked me first', 'Too long', 'Too short', 'Wrong information', 'Not what I asked for'];
+
+/// Asks what was wrong; null when cancelled.
+Future<String?> _askWrong(BuildContext context) {
+  final own = TextEditingController();
+  final picked = <String>{};
+  return showDialog<String>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, update) {
+        final reason = [
+          for (final w in _wrong)
+            if (picked.contains(w)) w,
+          if (own.text.trim().isNotEmpty) own.text.trim(),
+        ].join('. ');
+        return AlertDialog(
+          title: const Text('What should be better?'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final w in _wrong)
+                      FilterChip(
+                        label: Text(w),
+                        selected: picked.contains(w),
+                        selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: .18),
+                        checkmarkColor: Theme.of(context).colorScheme.primary,
+                        onSelected: (v) => update(() => v ? picked.add(w) : picked.remove(w)),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: own,
+                  minLines: 1,
+                  maxLines: 4,
+                  onChanged: (_) => update(() {}),
+                  decoration: const InputDecoration(labelText: 'In your own words'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            FilledButton(onPressed: reason.isEmpty ? null : () => Navigator.pop(context, reason), child: const Text('Teach')),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class Reply extends StatefulWidget {
+  const Reply(this.message, {super.key, required this.model});
+  final Message message;
+  final Model model;
+  @override
+  State<Reply> createState() => _ReplyState();
+}
+
+class _ReplyState extends State<Reply> {
+  int? rated; // shown at once, while Kairo learns from it
+  bool speaking = false;
+
+  Future<void> _rate(int rating) async {
+    final m = widget.message;
+    var reason = '';
+    if (m.rating == rating) {
+      rating = 0; // a second tap takes it back
+    } else if (rating < 0) {
+      final wrong = await _askWrong(context);
+      if (wrong == null) return;
+      reason = wrong;
+    }
+    if (!mounted) return;
+    setState(() => rated = rating);
+    await attempt(() async {
+      final learned = await widget.model.rate(m, rating, reason);
+      say(
+        learned.isNotEmpty
+            ? 'Learned: $learned'
+            : rating == 0
+            ? 'Rating removed'
+            : 'Thanks, saved',
+      );
+    });
+    if (mounted) setState(() => rated = null);
+  }
+
+  Future<void> _speak() async {
+    final start = !speaking;
+    setState(() => speaking = start);
+    await attempt(() => speak(widget.model.api, start ? widget.message.text : ''));
+    if (mounted && start) setState(() => speaking = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme, m = widget.message, rating = rated ?? m.rating;
+    Widget button(String tip, IconData icon, VoidCallback? onPressed, {bool on = false}) => IconButton(
+      tooltip: tip,
+      isSelected: on,
+      visualDensity: VisualDensity.compact,
+      color: on ? colors.primary : colors.onSurfaceVariant,
+      onPressed: onPressed,
+      icon: Icon(icon, size: 16),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Formatted(m.text),
+          if (m.files.isNotEmpty) Files(m.files, api: widget.model.api),
+          Transform.translate(
+            offset: const Offset(-10, 0), // lines the first icon up with the text
+            child: Row(
+              children: [
+                button('Copy reply', Icons.copy_rounded, () {
+                  Clipboard.setData(ClipboardData(text: m.text));
+                  say('Copied');
+                }),
+                button('Perfect', rating > 0 ? Icons.thumb_up : Icons.thumb_up_outlined, rated == null ? () => _rate(1) : null, on: rating > 0),
+                button('Improve', rating < 0 ? Icons.thumb_down : Icons.thumb_down_outlined, rated == null ? () => _rate(-1) : null, on: rating < 0),
+                button(speaking ? 'Stop reading' : 'Read out loud', speaking ? Icons.stop_circle_outlined : Icons.volume_up_outlined, _speak, on: speaking),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String kindOf(String name) => switch (name.split('.').last.toLowerCase()) {
+  'png' || 'jpg' || 'jpeg' || 'webp' || 'gif' || 'bmp' || 'heic' => 'image',
+  'pdf' => 'pdf',
+  _ => 'audio',
+};
+
+IconData fileIcon(String kind) => switch (kind) {
+  'image' => Icons.image_outlined,
+  'pdf' => Icons.picture_as_pdf_outlined,
+  'audio' => Icons.graphic_eq,
+  _ => Icons.insert_drive_file_outlined,
+};
+
+String fileSize(int bytes) => bytes < 1 << 20 ? '${(bytes / 1024).ceil()} KB' : '${(bytes / (1 << 20)).toStringAsFixed(1)} MB';
+
+/// The files on a message: pictures are shown, the rest open on tap.
+class Files extends StatelessWidget {
+  const Files(this.files, {super.key, required this.api});
+  final List<FileInfo> files;
+  final Api api;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 8, bottom: 4),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Wrap(
+      spacing: 8,
+      runSpacing: 8,
       children: [
-        Formatted(text),
-        IconButton(
-          tooltip: 'Copy reply',
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-          alignment: Alignment.centerLeft,
-          padding: EdgeInsets.zero,
-          onPressed: () {
-            Clipboard.setData(ClipboardData(text: text));
-            say('Copied');
-          },
-          icon: const Icon(Icons.copy_rounded, size: 16),
-        ),
+        for (final f in files)
+          if (f.kind == 'image' && f.size < 20 << 20)
+            Semantics(
+              button: true,
+              label: 'Open ${f.name}',
+              child: InkWell(
+                onTap: () => attempt(() => openFile(api, f)),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: _Picture(f, api: api),
+                ),
+              ),
+            )
+          else
+            ActionChip(
+              avatar: Icon(fileIcon(f.kind), size: 16),
+              label: Text('${f.name}, ${fileSize(f.size)}', overflow: TextOverflow.ellipsis),
+              onPressed: () => attempt(() => openFile(api, f)),
+            ),
       ],
     ),
   );
+}
+
+class _Picture extends StatefulWidget {
+  const _Picture(this.file, {required this.api});
+  final FileInfo file;
+  final Api api;
+  @override
+  State<_Picture> createState() => _PictureState();
+}
+
+class _PictureState extends State<_Picture> {
+  late final data = widget.api.bytes(widget.file.id);
+
+  @override
+  Widget build(BuildContext context) {
+    Widget name() => Padding(padding: const EdgeInsets.all(12), child: Text(widget.file.name));
+    return FutureBuilder(
+      future: data,
+      builder: (_, s) => s.hasData
+          ? Image.memory(s.data!, height: 180, cacheHeight: 540, fit: BoxFit.contain, errorBuilder: (_, _, _) => name())
+          : SizedBox(width: 180, height: 180, child: Center(child: s.hasError ? name() : const CircularProgressIndicator())),
+    );
+  }
 }
 
 /// What Kairo did for one request: a single line that opens to the details.
@@ -168,10 +360,11 @@ class Steps extends StatefulWidget {
 }
 
 class _StepsState extends State<Steps> {
-  bool open = false;
+  bool? picked; // open while working, folded when done, until tapped
 
   @override
   Widget build(BuildContext context) {
+    final open = picked ?? widget.working;
     final colors = Theme.of(context).colorScheme;
     final steps = widget.steps, style = TextStyle(fontSize: 14, height: 1.45, color: colors.onSurfaceVariant);
     final label = widget.working ? (steps.isEmpty ? 'Thinking…' : steps.last.text) : (steps.length == 1 ? '1 step' : '${steps.length} steps');
@@ -182,7 +375,7 @@ class _StepsState extends State<Steps> {
         children: [
           InkWell(
             borderRadius: BorderRadius.circular(8),
-            onTap: steps.isEmpty ? null : () => setState(() => open = !open),
+            onTap: steps.isEmpty ? null : () => setState(() => picked = !open),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(

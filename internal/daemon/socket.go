@@ -41,6 +41,8 @@ func routes(ctx context.Context, a *app.App) *http.ServeMux {
 	mux := http.NewServeMux()
 	addSessionRoutes(ctx, a, mux)
 	addTodayRoutes(ctx, a, mux)
+	addFileRoutes(ctx, a, mux)
+	addLearnedRoutes(ctx, a, mux)
 	mux.HandleFunc("GET /events", func(w http.ResponseWriter, r *http.Request) {
 		events, unsubscribe := a.Events.Subscribe()
 		defer unsubscribe()

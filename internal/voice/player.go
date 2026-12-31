@@ -2,19 +2,11 @@ package voice
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
-	"io"
 	"math"
 	"os"
 	"os/exec"
 )
-
-func PlayStream(ctx context.Context, audio io.Reader) error {
-	cmd := exec.CommandContext(ctx, "mpv", "--no-video", "--really-quiet", "--no-terminal", "-")
-	cmd.Stdin = audio
-	return cmd.Run()
-}
 
 func PlayFile(path string) error {
 	return exec.Command("pw-play", path).Run()

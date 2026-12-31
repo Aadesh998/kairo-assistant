@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'device.dart';
 import 'home.dart';
 import 'model.dart';
 import 'pair.dart';
@@ -12,7 +13,15 @@ import 'theme.dart';
 
 final messenger = GlobalKey<ScaffoldMessengerState>();
 
-void say(Object text) => messenger.currentState?.showSnackBar(SnackBar(content: Text('$text')));
+/// A short message at the top, where it never covers Send, Stop or Allow.
+void say(Object text) {
+  final at = messenger.currentState;
+  if (at == null) return;
+  final screen = MediaQuery.of(at.context);
+  final side = screen.size.width > 560 ? (screen.size.width - 520) / 2 : 16.0;
+  final below = screen.size.height - screen.viewInsets.bottom - screen.padding.vertical - 180;
+  at.showSnackBar(SnackBar(content: Text('$text'), behavior: SnackBarBehavior.floating, margin: EdgeInsets.fromLTRB(side, 0, side, below < 0 ? 0 : below)));
+}
 
 /// Runs an action and shows why it failed, if it does.
 Future<bool> attempt(Future<void> Function() action) async {
@@ -65,7 +74,7 @@ class _KairoAppState extends State<KairoApp> {
   void _connect(Api api) {
     setState(() {
       ready = true;
-      model = Model(api, onNotice: say, onUnpaired: _forget);
+      model = Model(api, onNotice: say, onUnpaired: _forget, onSpeak: (text) => attempt(() => speak(api, text)));
     });
     if (Platform.isAndroid) _startAlerts();
   }
@@ -78,7 +87,7 @@ class _KairoAppState extends State<KairoApp> {
   // The id comes from outside the app and ends up in a URL.
   void _openChat(String? id) {
     if (id == 'today') {
-      attempt(() async => model?.showToday());
+      attempt(() async => model?.showPage('today'));
       return;
     }
     if (id != null && RegExp(r'^[\w-]+$').hasMatch(id)) attempt(() async => model?.show(id));

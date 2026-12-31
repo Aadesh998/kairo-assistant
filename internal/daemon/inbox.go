@@ -11,6 +11,8 @@ import (
 	"kairo/internal/app"
 	"kairo/internal/approval"
 	"kairo/internal/channels"
+	"kairo/internal/chat"
+	"kairo/internal/memory"
 	"kairo/internal/tools"
 )
 
@@ -38,19 +40,29 @@ func handleIncoming(ctx context.Context, a *app.App, in channels.Incoming) {
 	case "/stop":
 		a.StopAll()
 		reply("Stopped everything I was doing.")
-	case "/good":
-		for _, action := range a.Agent.LastActions() {
-			a.Learner.Reward(action, 1, "owner liked")
+	case "/good", "/bad":
+		id, _ := strconv.ParseInt(arg(1), 10, 64)
+		if id == 0 {
+			id = a.Agent.LastReply()
 		}
-		reply("Thanks, noted 👍")
-	case "/bad":
-		for _, action := range a.Agent.LastActions() {
-			a.Learner.Reward(action, -2, "owner disliked")
+		rating, why := 1, ""
+		if fields[0] == "/bad" {
+			rating, why = -1, memory.AskFirst
 		}
-		reply("Noted. I will ask you before doing that again.")
+		go func() {
+			learned, err := a.Memory.Rate(ctx, id, rating, why)
+			switch {
+			case err != nil:
+				reply("I could not save that: " + err.Error())
+			case learned != "":
+				reply("Noted. I learned: " + learned)
+			case rating > 0:
+				reply("Thanks, noted 👍")
+			}
+			a.Events.Publish(chat.Event{Kind: "learned"})
+		}()
 	case "/unlearn":
-		action := strings.TrimSpace(strings.TrimPrefix(text, "/unlearn"))
-		a.Learner.Reward(action, -2, "owner unlearned")
+		a.Learner.AskFirst([]string{strings.TrimSpace(strings.TrimPrefix(text, "/unlearn"))})
 		reply("Okay, I will ask first next time.")
 	case "/done":
 		id, _ := strconv.ParseInt(arg(1), 10, 64)

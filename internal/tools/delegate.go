@@ -15,7 +15,7 @@ import (
 	"kairo/internal/store"
 )
 
-func delegateTools(cfg *config.Config, s *store.Store, notify func(string)) []Tool {
+func delegateTools(cfg *config.Config, s *store.Store, notify func(string), post func(session, text string)) []Tool {
 	var names []string
 	for _, d := range cfg.Delegates {
 		names = append(names, d.Name)
@@ -44,7 +44,15 @@ func delegateTools(cfg *config.Config, s *store.Store, notify func(string)) []To
 				logPath := config.Path("delegations/" + id + ".log")
 				os.MkdirAll(config.Path("delegations"), 0o700)
 				s.Log("delegate", fmt.Sprintf("%s started %s in %s: %s", d.Name, id, dir, firstLine(str(in, "task"))))
-				go runDelegate(d, str(in, "task"), dir, logPath, s, notify)
+				session := SessionOf(ctx)
+				command := s.AddCommand(session, d.Name+" in "+dir+": "+firstLine(str(in, "task")), "running")
+				go func() {
+					text, status := runDelegate(d, str(in, "task"), dir, logPath, s, notify)
+					s.EndCommand(command, status)
+					if post != nil && session != "" {
+						post(session, text)
+					}
+				}()
 				return Result{Text: fmt.Sprintf("Job %s started with %s in %s. The owner will be messaged when it finishes. Log: %s", id, d.Name, dir, logPath)}, nil
 			},
 		},
@@ -73,7 +81,7 @@ func findDelegate(cfg *config.Config, name string) (config.Delegate, bool) {
 	return config.Delegate{}, false
 }
 
-func runDelegate(d config.Delegate, task, dir, logPath string, s *store.Store, notify func(string)) {
+func runDelegate(d config.Delegate, task, dir, logPath string, s *store.Store, notify func(string)) (text, state string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
 	defer cancel()
 	task += WorkerRules()
@@ -82,23 +90,24 @@ func runDelegate(d config.Delegate, task, dir, logPath string, s *store.Store, n
 		args = append(args, strings.ReplaceAll(a, "{task}", task))
 	}
 	if len(args) == 0 {
-		return
+		return d.Name + " has no command in config.yaml.", "failed"
 	}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	os.WriteFile(logPath, out, 0o600)
-	status := "✅ finished"
+	status, state := "✅ finished", "done"
 	if err != nil {
-		status = "❌ failed (" + err.Error() + ")"
+		status, state = "❌ failed ("+err.Error()+")", "failed"
 	}
 	result := workerResult(out, err)
 	s.Log("delegate", fmt.Sprintf("%s %s: %s", d.Name, status, firstLine(result)))
-	text := fmt.Sprintf("🛠 %s %s\nTask: %s\nResult: %s\nLog: %s", d.Name, status, firstLine(task), result, logPath)
+	text = fmt.Sprintf("🛠 %s %s\nTask: %s\nResult: %s\nLog: %s", d.Name, status, firstLine(task), result, logPath)
 	if notify != nil {
 		notify(text)
 	}
 	exec.Command("notify-send", "-a", "Kairo", "🛠 "+d.Name+" "+status, firstLine(result)).Run()
+	return text, state
 }
 
 func workerResult(out []byte, err error) string {

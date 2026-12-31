@@ -39,7 +39,7 @@ var micCmd = &cobra.Command{
 			fmt.Println("Check the mic: wpctl status, unmute or pick the right source, or lower voice.silence_level in config.yaml.")
 			return nil
 		}
-		fmt.Printf("Recorded %.1f seconds. Transcribing with %s...\n", float64(len(pcm))/32000, cfg.Voice.STT)
+		fmt.Printf("Recorded %.1f seconds. Transcribing...\n", float64(len(pcm))/32000)
 		text, err := voice.Transcribe(cmd.Context(), cfg.Voice, pcm)
 		if err != nil {
 			return err

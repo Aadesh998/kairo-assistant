@@ -1,5 +1,16 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'main.dart';
+import 'messages.dart';
+
+/// What Kairo can read. Android goes by the type, Linux by the name.
+const _files = XTypeGroup(
+  label: 'Images, PDFs and audio',
+  mimeTypes: ['image/*', 'application/pdf', 'audio/*'],
+  extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'heic', 'pdf', 'mp3', 'm4a', 'wav', 'ogg', 'oga', 'opus', 'aac', 'flac', 'amr'],
+);
 
 const engines = {'auto': 'Auto', 'claude': 'Claude', 'codex': 'Codex'};
 const _about = {'auto': 'Claude, then Codex at its limit', 'claude': 'Always Claude', 'codex': 'Always Codex'};
@@ -12,13 +23,15 @@ class Composer extends StatefulWidget {
     required this.engine,
     required this.onEngine,
     required this.onSend,
+    required this.onListen,
     this.onStop,
     this.minLines = 1,
   });
 
   final String hint, engine;
   final ValueChanged<String> onEngine;
-  final Future<bool> Function(String text) onSend; // false puts the text back
+  final Future<bool> Function(String text, List<XFile> files, bool aloud) onSend; // false puts it back
+  final Future<String> Function() onListen; // speech to text
   final VoidCallback? onStop; // set while Kairo works
   final int minLines;
 
@@ -29,7 +42,8 @@ class Composer extends StatefulWidget {
 class _ComposerState extends State<Composer> {
   final input = TextEditingController();
   late final focus = FocusNode(onKeyEvent: _key);
-  bool sending = false;
+  bool sending = false, listening = false, spoke = false;
+  List<XFile> files = [];
 
   @override
   void dispose() {
@@ -48,12 +62,40 @@ class _ComposerState extends State<Composer> {
 
   Future<void> _send() async {
     final text = input.text.trim();
-    if (text.isEmpty || sending) return;
-    sending = true;
+    if (text.isEmpty && files.isEmpty || sending) return;
+    final sent = files, aloud = spoke;
+    setState(() {
+      sending = true;
+      files = [];
+      spoke = false;
+    });
     input.clear();
-    final ok = await widget.onSend(text);
-    sending = false;
-    if (!ok && mounted && input.text.isEmpty) input.text = text;
+    final ok = await widget.onSend(text, sent, aloud);
+    if (!mounted) return;
+    setState(() {
+      sending = false;
+      if (!ok) files = [...sent, ...files];
+    });
+    if (!ok && input.text.isEmpty) input.text = text;
+  }
+
+  Future<void> _attach() async {
+    final picked = await openFiles(acceptedTypeGroups: [_files]);
+    if (mounted && picked.isNotEmpty) setState(() => files = [...files, ...picked]);
+  }
+
+  // The words land in the box, so a misheard one can be fixed before sending.
+  Future<void> _listen() async {
+    setState(() => listening = true);
+    await attempt(() async {
+      final text = await widget.onListen();
+      if (!mounted) return;
+      if (text.isEmpty) return say('I did not hear anything.');
+      input.text = [input.text.trim(), text].where((t) => t.isNotEmpty).join(' ');
+      spoke = true;
+      focus.requestFocus();
+    });
+    if (mounted) setState(() => listening = false);
   }
 
   @override
@@ -70,6 +112,26 @@ class _ComposerState extends State<Composer> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (files.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final f in files)
+                      InputChip(
+                        avatar: Icon(fileIcon(kindOf(f.name)), size: 16),
+                        label: Text(f.name, overflow: TextOverflow.ellipsis),
+                        deleteButtonTooltipMessage: 'Remove ${f.name}',
+                        onDeleted: () => setState(() => files = [...files]..remove(f)),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           TextField(
             controller: input,
             focusNode: focus,
@@ -85,6 +147,21 @@ class _ComposerState extends State<Composer> {
           const SizedBox(height: 8),
           Row(
             children: [
+              IconButton(tooltip: 'Attach images, PDFs or audio', onPressed: _attach, icon: const Icon(Icons.add, size: 22)),
+              IconButton(
+                tooltip: listening ? 'Listening' : 'Speak',
+                onPressed: listening ? null : _listen,
+                icon: Icon(listening ? Icons.graphic_eq : Icons.mic_none, size: 21, color: listening ? colors.primary : null),
+              ),
+              if (sending || listening)
+                Flexible(
+                  child: Text(
+                    sending ? 'Sending…' : 'Listening, stop talking to finish',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
+                  ),
+                ),
               const Spacer(),
               PopupMenuButton<String>(
                 tooltip: 'Choose who answers',
@@ -118,7 +195,7 @@ class _ComposerState extends State<Composer> {
               ValueListenableBuilder(
                 valueListenable: input,
                 builder: (context, value, _) {
-                  final empty = value.text.trim().isEmpty;
+                  final empty = value.text.trim().isEmpty && files.isEmpty;
                   final stop = empty && widget.onStop != null;
                   return IconButton.filled(
                     tooltip: stop ? 'Stop' : 'Send',

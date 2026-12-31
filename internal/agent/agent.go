@@ -34,6 +34,7 @@ type Input struct {
 	Session    string // empty for the origin's own session
 	Reason     string
 	Autonomous bool
+	Files      []int64 // uploads that came with it
 }
 
 type Agent struct {
@@ -54,6 +55,7 @@ type Agent struct {
 	runs   map[*run]struct{}
 	locks  map[string]chan struct{}
 	last   []string
+	reply  int64
 	screen chan struct{}
 }
 
@@ -104,7 +106,11 @@ func (a *Agent) Run(ctx context.Context, in Input) (string, []string) {
 		return "Sorry, I could not open this session: " + err.Error(), nil
 	}
 	if sess.Title == "" {
-		a.Store.SetSessionTitle(sess.ID, title(in.Text))
+		name := in.Text
+		if f := a.files(in.Files); strings.TrimSpace(name) == "" && len(f) > 0 {
+			name = f[0].Name
+		}
+		a.Store.SetSessionTitle(sess.ID, title(name))
 	}
 	a.Store.Log(in.Origin, "> "+in.Text)
 	a.mu.Lock()
@@ -113,10 +119,20 @@ func (a *Agent) Run(ctx context.Context, in Input) (string, []string) {
 	if !in.Autonomous {
 		go a.Memory.Capture(context.WithoutCancel(ctx), in.Text, last)
 	}
-	asked := a.message(sess.ID, "user", in.Text)
+	// The event comes last, so the apps load the message with everything on it.
+	asked := a.Store.AddMessage(sess.ID, "user", in.Text)
+	a.Store.SetMessageReason(asked, in.Reason)
+	for _, id := range in.Files {
+		a.Store.AttachFile(id, sess.ID, asked)
+	}
+	a.event(chat.Event{Kind: "message", Session: sess.ID})
+	ctx = tools.WithSession(ctx, sess.ID)
 	t := &turn{session: sess.ID}
 	reply := a.think(ctx, in, &sess, asked, t)
-	answered := a.message(sess.ID, "assistant", reply)
+	answered := a.Store.AddMessage(sess.ID, "assistant", reply)
+	a.Store.SetMessageActions(answered, t.actions)
+	a.Store.AttachSent(sess.ID, answered)
+	a.event(chat.Event{Kind: "message", Session: sess.ID})
 	if sess.ClaudeSeen == asked {
 		sess.ClaudeSeen = answered
 	}
@@ -126,11 +142,11 @@ func (a *Agent) Run(ctx context.Context, in Input) (string, []string) {
 	a.Store.SaveEngineState(sess)
 	a.Store.Log("reply", reply)
 	a.mu.Lock()
-	a.last = t.actions
+	a.last, a.reply = t.actions, answered
 	a.mu.Unlock()
 	voiceUpdate := in.Origin == "voice" && a.Config.Notify.VoiceCommands
 	if in.Autonomous || len(t.auto) > 0 || voiceUpdate {
-		a.sendUpdate(context.WithoutCancel(ctx), in, reply, t)
+		a.sendUpdate(context.WithoutCancel(ctx), in, reply, answered, t)
 	}
 	return reply, t.actions
 }
@@ -200,7 +216,7 @@ func (a *Agent) ask(ctx context.Context, engine string, in Input, sess *store.Se
 		return a.LLM.Run(ctx, engine, llm.Turn{
 			Resume: *id,
 			System: a.stablePrompt(),
-			Prompt: a.volatilePrompt(in) + a.missed(sess.ID, *seen, asked) + unfinished(t) + "\n<request>\n" + in.Text + "\n</request>",
+			Prompt: a.volatilePrompt(in) + a.missed(sess.ID, *seen, asked) + unfinished(t) + "\n<request>\n" + in.Text + attached(a.files(in.Files)) + "\n</request>",
 			Socket: socket,
 		})
 	}
@@ -220,6 +236,7 @@ func (a *Agent) ask(ctx context.Context, engine string, in Input, sess *store.Se
 
 func (a *Agent) missed(session string, seen, asked int64) string {
 	list, _ := a.Store.MessagesAfter(session, seen, 60)
+	files := a.Store.SessionFiles(session)
 	var b strings.Builder
 	for _, m := range list {
 		if m.ID < asked {
@@ -227,13 +244,34 @@ func (a *Agent) missed(session string, seen, asked int64) string {
 			if len(text) > 4000 {
 				text = strings.ToValidUTF8(text[:4000], "") + "…"
 			}
-			b.WriteString(m.Role + ": " + text + "\n")
+			b.WriteString(m.Role + ": " + text + attached(files[m.ID]) + "\n")
 		}
 	}
 	if b.Len() == 0 {
 		return ""
 	}
 	return "\nEarlier in this conversation (already handled, do not repeat it):\n" + b.String()
+}
+
+func (a *Agent) files(ids []int64) []store.File {
+	var list []store.File
+	for _, id := range ids {
+		if f, err := a.Store.File(id); err == nil && f.ID != 0 {
+			list = append(list, f)
+		}
+	}
+	return list
+}
+
+func attached(files []store.File) string {
+	if len(files) == 0 {
+		return ""
+	}
+	text := "\n\nAttached files, open them with read_file:"
+	for _, f := range files {
+		text += "\n- " + f.Name + " (" + f.Kind + "): " + f.Path
+	}
+	return text
 }
 
 func unfinished(t *turn) string {
@@ -297,10 +335,27 @@ func (a *Agent) ClaudeLimitedUntil() time.Time {
 	return until
 }
 
-func (a *Agent) LastActions() []string {
+// LastReply is the message id of the newest reply, 0 if there is none yet.
+func (a *Agent) LastReply() int64 {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.last
+	return a.reply
+}
+
+// Post adds a message from Kairo to a chat, for work that ends later.
+func (a *Agent) Post(session, text string) {
+	a.message(session, "assistant", text)
+	a.event(chat.Event{Kind: "activity"})
+}
+
+// command adds a line to the command log.
+func (a *Agent) command(session, name string, input map[string]any, status string) int64 {
+	text, _ := input["command"].(string)
+	if text == "" { // delegate_task writes its own line
+		return 0
+	}
+	defer a.event(chat.Event{Kind: "activity"})
+	return a.Store.AddCommand(session, text, status)
 }
 
 func (a *Agent) event(e chat.Event) {
@@ -342,14 +397,19 @@ func (a *Agent) runTool(ctx context.Context, in Input, name string, input map[st
 		return fail(fmt.Sprintf("Limit of %d tool calls reached. Stop now and tell the owner what is finished and what is not.", a.Config.MaxToolCalls))
 	}
 	level, action := policy.Check(name, input)
+	mustAsk := a.Learner.MustAsk(action)
+	if mustAsk && level == policy.Safe {
+		level = policy.Ask
+	}
 	switch level {
 	case policy.Never:
 		a.Store.Log("blocked", detail)
 		a.step(t.session, "Blocked: "+detail)
+		a.command(t.session, name, input, "blocked")
 		return fail("Blocked by Kairo's safety policy. Do not try this again.")
 	case policy.Ask:
 		critical := policy.Critical(name, input)
-		if !in.Autonomous && !critical {
+		if !in.Autonomous && !critical && !mustAsk {
 			// The owner asked for this directly; only critical actions need a second yes.
 		} else if auto, score := a.Learner.Auto(action); auto && !critical {
 			t.auto = append(t.auto, fmt.Sprintf("%s (learned from your approvals, score %.2f)", detail, score))
@@ -365,6 +425,7 @@ func (a *Agent) runTool(ctx context.Context, in Input, name string, input map[st
 				}
 				a.Store.Log("denied", detail+" ("+answer+")")
 				a.step(t.session, "Not approved ("+answer+"): "+detail)
+				a.command(t.session, name, input, "denied")
 				return fail("The owner did not approve this action (" + answer + "). Do not retry it.")
 			}
 			a.Learner.Reward(action, 1, "approved")
@@ -379,7 +440,18 @@ func (a *Agent) runTool(ctx context.Context, in Input, name string, input map[st
 		}
 	}
 	a.step(t.session, stepLabel(name, input))
+	command := a.command(t.session, name, input, "running")
 	res, err := tool.Run(ctx, input)
+	if command != 0 {
+		status := "done"
+		if ctx.Err() != nil {
+			status = "stopped"
+		} else if err != nil || res.Failed {
+			status = "failed"
+		}
+		a.Store.EndCommand(command, status)
+		a.event(chat.Event{Kind: "activity"})
+	}
 	t.actions = append(t.actions, action)
 	if err != nil {
 		a.Store.Log("tool", detail+" failed: "+err.Error())
@@ -392,10 +464,10 @@ func (a *Agent) runTool(ctx context.Context, in Input, name string, input map[st
 	if strings.TrimSpace(res.Text) == "" {
 		res.Text = "ok"
 	}
-	return mcp.Result{Text: res.Text, PNG: res.Image}
+	return mcp.Result{Text: res.Text, Image: res.Image}
 }
 
-func (a *Agent) sendUpdate(ctx context.Context, in Input, reply string, t *turn) {
+func (a *Agent) sendUpdate(ctx context.Context, in Input, reply string, id int64, t *turn) {
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("🤖 %s · %s\n%s", a.Config.Name, time.Now().Format("15:04"), reply))
 	if in.Reason != "" {
@@ -406,7 +478,8 @@ func (a *Agent) sendUpdate(ctx context.Context, in Input, reply string, t *turn)
 	}
 	a.Notifier.Send(ctx, channels.Update{
 		Text:    b.String(),
-		Buttons: []channels.Button{{Label: "👍 Good", Data: "/good"}, {Label: "👎 Don't do this", Data: "/bad"}},
+		Page:    in.Session,
+		Buttons: []channels.Button{{Label: "👍 Perfect", Data: fmt.Sprintf("/good %d", id)}, {Label: "👎 Ask me first", Data: fmt.Sprintf("/bad %d", id)}},
 	})
 }
 
@@ -424,7 +497,8 @@ func stepLabel(name string, input map[string]any) string {
 	case "open_url", "browser_read":
 		return "Opening " + arg("url") + "…"
 	case "run_command":
-		return "Running " + arg("command") + "…"
+		command, _ := input["command"].(string)
+		return "Running " + command
 	case "screenshot":
 		return "Looking at your screen…"
 	case "list_windows", "focus_window", "switch_workspace":

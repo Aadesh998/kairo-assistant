@@ -11,6 +11,7 @@ import 'package:kairo_app/theme.dart';
 class FakeApi implements Api {
   final sent = <String>[];
   bool asking = true;
+  int rating = 0;
 
   final day = {
     'calendar_on': true,
@@ -41,13 +42,40 @@ class FakeApi implements Api {
   @override
   Future<dynamic> call(String method, String path, [Object? body, Duration? timeout]) async {
     if (path == '/api/today') return day;
-    if (path.startsWith('/api/report')) {
-      if (method != 'GET') sent.add('$method ${path.split('/').last} $body');
-      return {'text': method == 'GET' ? '' : '## Done\n- Shipped it'};
-    }
     if (path.startsWith('/api/habits') || path.startsWith('/api/tasks')) {
       sent.add('$method $path $body');
       return null;
+    }
+    if (path == '/api/memories') {
+      return [
+        {'id': 4, 'kind': 'rule', 'text': 'Keep answers short.'},
+        {'id': 5, 'kind': 'fact', 'text': 'Aadesh works at imagine.bo.'},
+      ];
+    }
+    if (path == '/api/activity') {
+      return {
+        'files': [
+          {'id': 1, 'at': '2027-01-01T04:00:00Z', 'session': 's3', 'way': 'from_phone', 'name': 'bill.pdf', 'kind': 'pdf', 'size': 2097152},
+          {'id': 2, 'at': '2027-01-01T04:10:00Z', 'session': 's3', 'way': 'to_phone', 'name': 'report.png', 'kind': 'image', 'size': 40000, 'opened': '2027-01-01T04:12:00Z'},
+        ],
+        'commands': [
+          {'at': '2027-01-01T04:20:00Z', 'session': 's3', 'text': 'zip -r files.zip ~/Files', 'status': 'running'},
+          {'at': '2027-01-01T04:15:00Z', 'session': 's1', 'text': 'ls /nowhere', 'status': 'failed', 'ended': '2027-01-01T04:15:01Z'},
+        ],
+      };
+    }
+    if (path.endsWith('/feedback')) {
+      sent.add('$path $body');
+      rating = (body as Map)['rating'];
+      return {'learned': rating < 0 ? 'Keep answers short.' : ''};
+    }
+    if (method == 'PATCH' || method == 'DELETE') {
+      sent.add('$method $path $body');
+      return null;
+    }
+    if (path.startsWith('/api/report')) {
+      if (method != 'GET') sent.add('$method ${path.split('/').last} $body');
+      return {'text': method == 'GET' ? '' : '## Done\n- Shipped it'};
     }
     if (method == 'POST') {
       sent.add('$path $body');
@@ -57,9 +85,9 @@ class FakeApi implements Api {
     if (path.contains('/messages')) {
       return path.endsWith('after=0')
           ? [
-              {'id': 1, 'role': 'user', 'text': 'Sort my files'},
+              {'id': 1, 'role': 'user', 'text': 'Sort my files', 'files': [{'id': 1, 'name': 'bill.pdf', 'kind': 'pdf', 'size': 2097152}]},
               {'id': 2, 'role': 'step', 'text': 'list dir…'},
-              {'id': 3, 'role': 'assistant', 'text': '**Done**, see `a.txt`'},
+              {'id': 3, 'role': 'assistant', 'text': '**Done**, see `a.txt`', 'rating': rating},
             ]
           : [];
     }
@@ -77,6 +105,9 @@ class FakeApi implements Api {
 
   @override
   void close() {}
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
 void main() {
@@ -117,6 +148,25 @@ void main() {
       expect(find.text('list dir…'), findsOneWidget);
       expect(find.text('Done, see a.txt', findRichText: true), findsOneWidget);
 
+      expect(find.text('bill.pdf, 2.0 MB'), findsOneWidget);
+      await tester.tap(find.byTooltip('Perfect'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byIcon(Icons.thumb_up), findsOneWidget);
+      await tester.tap(find.byTooltip('Improve'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Too long'));
+      await tester.pump();
+      await tester.tap(find.text('Teach'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byIcon(Icons.thumb_down), findsOneWidget);
+      expect(api.sent, ['/api/messages/3/feedback {rating: 1, reason: }', '/api/messages/3/feedback {rating: -1, reason: Too long}']);
+      api.sent.clear();
+      messenger.currentState!.clearSnackBars();
+      await tester.pump(const Duration(seconds: 1));
+
       await tester.tap(find.text('Allow'));
       await tester.pump();
       await tester.pump();
@@ -141,10 +191,10 @@ void main() {
       await tester.pump();
       expect(api.sent, [
         '/api/approvals/a1 {answer: yes}',
-        '/api/sessions/s3/messages {text: Now zip them}',
+        '/api/sessions/s3/messages {text: Now zip them, files: []}',
         '/api/sessions/s3/stop null',
         '/api/sessions null',
-        '/api/sessions/s9/messages {text: Plan my day}',
+        '/api/sessions/s9/messages {text: Plan my day, files: []}',
       ]);
       expect(model.openId, 's9');
 
@@ -175,6 +225,23 @@ void main() {
         'POST /api/tasks {title: Contract, due: }',
         'POST /api/tasks {title: Call Rahul, due: }',
       ]);
+
+      await openChat('Activity');
+      await tester.pump();
+      expect(find.textContaining('Phone to laptop, 2.0 MB'), findsOneWidget);
+      expect(find.textContaining('in Session 1', findRichText: true), findsOneWidget);
+      await openChat('Learned');
+      await tester.pump();
+      api.sent.clear();
+      await press(find.byTooltip('Forget').first);
+      await press(find.byTooltip('Change').first);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), 'Be brief.');
+      await press(find.text('Save'));
+      expect(api.sent, ['DELETE /api/memories/4 null', 'PATCH /api/memories/4 {text: Be brief.}']);
+      await openChat('Session 3');
+      await tester.longPress(find.byTooltip('Rename chat').last);
+      await tester.pump(const Duration(seconds: 2));
       model.dispose();
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(days: 2));

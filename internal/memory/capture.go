@@ -4,6 +4,7 @@ import (
 	"context"
 	"regexp"
 	"strings"
+	"sync"
 
 	"kairo/internal/config"
 	"kairo/internal/jev"
@@ -18,16 +19,16 @@ type Manager struct {
 	LLM     *llm.Client
 	Jev     *jev.Client
 	Learner *learning.Learner
+
+	rating sync.Mutex
 }
 
 type signals struct {
-	praise     bool
 	correction bool
 	fact       bool
 }
 
 var (
-	praiseWords     = regexp.MustCompile(`(?i)\b(good job|well done|perfect|great|thanks|thank you|nice)\b`)
 	correctionWords = regexp.MustCompile(`(?i)^(no\b|don't|dont|stop doing|wrong|not like that|never do)`)
 	factWords       = regexp.MustCompile(`(?i)\b(i am|i'm|my |i prefer|i like|i usually|i always|i never|remember)\b`)
 )
@@ -37,15 +38,7 @@ func (m *Manager) Capture(ctx context.Context, text string, lastActions []string
 		return
 	}
 	sig := m.signals(ctx, text)
-	if sig.praise {
-		for _, a := range lastActions {
-			m.Learner.Reward(a, 1, "praise")
-		}
-	}
 	if sig.correction && len(lastActions) > 0 {
-		for _, a := range lastActions {
-			m.Learner.Reward(a, -1, "correction")
-		}
 		m.Store.AddMemory("rule", "Owner correction: "+text)
 	}
 	if sig.fact {
@@ -59,14 +52,12 @@ func (m *Manager) Capture(ctx context.Context, text string, lastActions []string
 func (m *Manager) signals(ctx context.Context, text string) signals {
 	if m.Jev.Ready() {
 		answers, err := m.Jev.Decide(ctx, text, map[string]jev.Question{
-			"praise":     jev.Noul("The owner praises or thanks the assistant for what it just did"),
 			"correction": jev.Noul("The owner says the assistant did something wrong or should not do it again"),
 			"fact":       jev.Noul("The owner states a lasting fact, preference, habit, person or plan about themselves that is worth remembering for months"),
 		})
 		if err == nil {
 			t := m.Config.Jev.Threshold
 			return signals{
-				praise:     answers["praise"].Noul >= t,
 				correction: answers["correction"].Noul >= t,
 				fact:       answers["fact"].Noul >= t,
 			}
@@ -74,7 +65,6 @@ func (m *Manager) signals(ctx context.Context, text string) signals {
 		m.Store.Log("error", "jev: "+err.Error())
 	}
 	return signals{
-		praise:     praiseWords.MatchString(text),
 		correction: correctionWords.MatchString(text),
 		fact:       factWords.MatchString(text),
 	}

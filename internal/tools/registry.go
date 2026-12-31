@@ -15,8 +15,9 @@ import (
 )
 
 type Result struct {
-	Text  string
-	Image []byte
+	Text   string
+	Image  []byte // PNG
+	Failed bool   // it ran, but did not succeed
 }
 
 type Tool struct {
@@ -32,6 +33,7 @@ type Deps struct {
 	Store    *store.Store
 	Calendar *calendar.Client
 	Notify   func(text string)
+	Post     func(session, text string) // puts a finished background job in its chat
 	StopJobs func() int
 	Skills   *skills.Library
 	SendFile func(ctx context.Context, path, caption string) (string, error)
@@ -47,7 +49,7 @@ func New(d Deps) *Registry {
 	for _, t := range shellTools() {
 		r.Add(t)
 	}
-	for _, t := range fileTools() {
+	for _, t := range fileTools(d.Config.Voice) {
 		r.Add(t)
 	}
 	for _, t := range appTools(d.Config.Browser) {
@@ -80,7 +82,7 @@ func New(d Deps) *Registry {
 	for _, t := range scheduleTools(d.Store, d.StopJobs) {
 		r.Add(t)
 	}
-	for _, t := range delegateTools(d.Config, d.Store, d.Notify) {
+	for _, t := range delegateTools(d.Config, d.Store, d.Notify, d.Post) {
 		r.Add(t)
 	}
 	for _, t := range calendarTools(d.Store, d.Calendar) {
