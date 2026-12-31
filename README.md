@@ -43,6 +43,7 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
 | **Delegation** | Kairo never writes code itself. Coding tasks go to Claude Code (or Codex) in the background, and you get the result when it finishes. |
 | **Phone control** | Message Kairo on Telegram. Your PC does the work and the reply comes back to your phone, with approval buttons. |
 | **Send files** | "Send me the latest APK": files up to 50 MB arrive in Telegram or Slack. Bigger files are uploaded to your own Google Drive and the link is sent. Protected files are never sent. |
+| **Desktop and phone apps** | The same sessions, history and live progress on both, with approvals, stop, and a Claude / Codex switch. See [Desktop and phone apps](#desktop-and-phone-apps). |
 | **Memory and learning** | Remembers facts about you and learns from your approvals, corrections and 👍/👎. After enough approvals it stops asking for routine actions. |
 | **Fast decisions** | Uses Jev (TypeSafe AI) for quick typed decisions, such as whether a mail is important or a sentence is a fact to remember, and falls back to Claude without it. |
 | **Approvals** | When an action needs your OK, Kairo never asks out loud. A card with **Yes / No / Later** buttons appears under the orb (with a chime) and on your phone. Click or tap one. |
@@ -72,7 +73,8 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
 
 | Piece | Built with |
 |---|---|
-| Brain | Claude through the official Anthropic Go SDK |
+| Brain | Claude Code, and Codex when Claude's limit is reached, both on your own subscription. Kairo's tools reach them over MCP; their built-in tools are off |
+| Desktop and phone apps | Flutter (one codebase in `app/`), over a local socket or Tailscale |
 | Fast decisions | Jev, TypeSafe AI's System One model |
 | Voice | ElevenLabs speech-to-text and voice (or local whisper.cpp + Piper) |
 | Orb window | Ebiten (transparent, draggable) |
@@ -97,14 +99,15 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
 
   | Key | Required? | Where to get it |
   |---|---|---|
-  | `ANTHROPIC_API_KEY` | **Required** | console.anthropic.com |
   | `ELEVENLABS_API_KEY` | Required for the default voice | elevenlabs.io → Profile → API keys |
   | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | For Gmail and Calendar | Google Cloud Console (see SETUP.md) |
   | `TELEGRAM_BOT_TOKEN` | For phone control | @BotFather in Telegram |
   | `TYPESAFE_API_KEY` | Optional (Jev) | typesafe.ai (early access) |
   | `SLACK_BOT_TOKEN` / `SLACK_APP_TOKEN` | Optional | api.slack.com/apps |
 - Optional: the ECC repository (Everything Claude Code) cloned to `~/Documents/research/ECC` for the extra skills
-- Optional: Claude Code (`claude`) and/or Codex, so Kairo can hand off coding work
+- **Claude Code** (`claude`), signed in with your Claude plan: Kairo's brain
+- Optional: **Codex** (`codex login` with your ChatGPT plan): takes over when Claude's limit is reached
+- Optional, for the apps: Flutter to build them, and Tailscale on the computer and the phone
 
 ---
 
@@ -147,7 +150,8 @@ Everything lives in `~/.kairo/` (change the location with `KAIRO_HOME`).
 
 | Section | Key settings |
 |---|---|
-| top level | `name`, `owner`, `model` (default `claude-opus-5-5`), `effort`, `max_steps` |
+| top level | `name`, `owner`, `model` (default `claude-opus-5-5`), `effort`, `codex_model`, `max_tool_calls` (per request) |
+| `remote` | `enabled`, `port`: lets the phone app connect over Tailscale |
 | `delegates` | Worker agents and their command lines (`{task}` is replaced by the instructions). `default_delegate` picks one. |
 | `voice` | `stt` / `tts`: `elevenlabs`, or `whisper` / `piper` for local. Also `elevenlabs_voice_id`, `idle_seconds` (sleep after silence), `silence_level` (mic sensitivity), `mic` (which input device), `sleep_phrases` |
 | `jev` | `model`, `threshold` |
@@ -181,7 +185,7 @@ Kairo never asks you questions by voice. Anything that needs your OK appears as 
 You can drag the orb anywhere; it remembers the position. Double-click or right-click it to close it.
 
 ### Chat window (text only)
-With voice turned off (`voice.enabled: false`), **Space + K** opens the Kairo chat window instead of the mic. Pressing it again focuses the window that's already open. You can also open it with `kairo chat`.
+With voice turned off (`voice.enabled: false`), **Space + K** opens the [desktop app](#desktop-and-phone-apps) instead of the mic. Pressing it again focuses the window that's already open.
 
 | Tab | What you can do |
 |---|---|
@@ -209,6 +213,26 @@ Just chat with your bot. You can also use:
 - `/good`, `/bad` to teach it
 
 Messages are handled by Kairo on your PC, so the PC has to be on.
+
+### Desktop and phone apps
+Kairo on your computer keeps every session, so both apps always show the same ones. The computer has to be on.
+
+```bash
+make desktop     # builds and installs the desktop app ("Kairo" in your launcher)
+make apk         # builds the Android app
+```
+
+To connect the phone:
+1. Install Tailscale on the computer and the phone, with the same account.
+2. Set `remote.enabled: true` in `~/.kairo/config.yaml` and restart Kairo.
+3. Run `kairo pair` and enter the address and code in the app.
+
+Kairo listens on its Tailscale address only, and only paired devices get in. For a lost phone: `kairo pair ls`, then `kairo pair remove <id>`.
+
+### Claude and Codex
+A session on **Auto** uses Claude. When Claude's usage limit is reached, the same request continues on Codex with the conversation so far, and Claude takes over again after the reset. You can also fix a session to one of them in the app.
+
+`ANTHROPIC_API_KEY` and `OPENAI_API_KEY` are ignored, so nothing is billed per token. This is for your own use: a subscription must not serve other people.
 
 ### Things Kairo does on its own
 | When | What |
@@ -239,13 +263,14 @@ kairo activity -t -f    # everything it did today, live
 | `kairo start [-d]` | Run Kairo in the foreground (`-d` = background) |
 | `kairo stop` | Stop Kairo |
 | `kairo status` | Show state, channels, mail/calendar/Jev, next routine |
-| `kairo listen` | Wake Kairo, or open the chat window when voice is off (this is what Space + K runs) |
+| `kairo listen` | Wake Kairo, or open the desktop app when voice is off (this is what Space + K runs) |
 | `kairo sleep` / `kairo cancel` | Stop everything now: current task, meeting joins, orb |
 | `kairo ask "<request>"` | One request from the terminal |
-| `kairo chat` | Chat window with Chat, Tasks and Activity tabs |
+| `kairo chat` | Chat in the terminal, with Tasks and Activity tabs |
 | `kairo mic` | Test the microphone: speak and see what was heard |
 | `kairo activity [-t] [-n N] [-f]` | Activity log (today, count, follow) |
 | `kairo tui` | Live dashboard |
+| `kairo pair` / `ls` / `remove <id>` | Pair the phone app, list or remove devices |
 | `kairo tasks add "<title>" --due <when>` / `ls` / `done <id>` | Tasks and reminders (`--due` accepts `17:00`, `2026-11-01 10:00` or `30m`) |
 | `kairo schedule join <url> <time>` / `ls` / `cancel <id>` | Join a meeting at a set time |
 | `kairo routine show` / `run <n>` | Show or test your daily routine |
@@ -310,7 +335,7 @@ Skills are `SKILL.md` playbooks, the same format as Claude Code and ECC.
 1. **In code** (`internal/policy`). These checks run on every action and the AI can't talk its way past them:
    - **Protected paths** can never be read, listed, used in a command or handed to a worker: `~/.ssh`, `~/.aws`, `~/.kube`, `~/.gnupg`, browser data, Kairo's own keys, every `.env` / `.pem` / `.key` / credentials file, and anything in `guardrails.protected_paths`.
    - **Always blocked:** `sudo`, `rm -r`, force push, `git reset --hard`, deploy and cloud tools (`kubectl`, `terraform`, `aws`, `gcloud`, `vercel`…), `ssh` / `scp` to servers, `npm publish`, `docker push`, `DROP` / `DELETE` / `TRUNCATE`, sending mail from the shell, `printenv`, `curl | sh`, shutdown.
-   - **Asks you first:** commands that change things, typing into apps, joining meetings, creating calendar events, delegating to Claude Code. After enough approvals Kairo learns to stop asking for routine ones; "never" actions are never learned.
+   - **Asks you first:** every command except plain read-only ones, opening an app with arguments, and delegating to Claude Code. You see the whole command, and these are asked every time. When Kairo acts on its own schedule it also asks before typing into apps, joining meetings and creating calendar events; after enough approvals it learns to stop asking for those.
 2. **For every Claude Code / Codex task:** a rules block is appended. Stay in the folder, never touch secrets, never deploy, push or publish, nothing destructive, never send messages, stop and explain if the task needs any of that.
 3. **In Kairo's instructions:**
    - no secrets
@@ -330,6 +355,7 @@ Skills are `SKILL.md` playbooks, the same format as Claude Code and ECC.
 | Microphone audio | ElevenLabs (or nowhere with `stt: whisper`) | Only after Space + K, until Kairo sleeps. While Kairo is asleep the mic is off. |
 | Kairo's spoken replies | ElevenLabs (or nowhere with `tts: piper`) | When Kairo speaks |
 | Your request text, tool results, screenshots you ask about | Anthropic (Claude) | Every request |
+| The same, with the recent conversation | OpenAI (Codex) | When Claude's limit is reached, or the session is set to Codex |
 | Short text snippets (your messages, mail summaries) | TypeSafe (Jev) | Only if `TYPESAFE_API_KEY` is set |
 | Telegram / Slack / WhatsApp messages | Those services | When you use them |
 | Gmail and Calendar | Google | Read over your own OAuth sign-in |
@@ -350,7 +376,8 @@ kairo/
 ├── internal/
 │   ├── app/                    builds and wires every part
 │   ├── agent/                  agent loop (agent.go) and system prompt + guardrails (prompt.go)
-│   ├── llm/                    Claude client
+│   ├── llm/                    runs Claude Code and Codex
+│   ├── mcp/                    gives them Kairo's tools
 │   ├── jev/                    Jev client (fast typed decisions)
 │   ├── tools/                  everything Kairo can do: apps, windows, keyboard, screen, browser,
 │   │                           tasks, schedule, calendar, mail, memory, skills, delegate
@@ -369,8 +396,9 @@ kairo/
 │   ├── skills/                 SKILL.md loader
 │   ├── store/                  SQLite tables
 │   ├── config/                 config loading and defaults
-│   ├── daemon/                 background runtime and phone commands
+│   ├── daemon/                 background runtime, phone commands, app API and pairing
 │   └── tui/                    terminal dashboard
+├── app/                        desktop and phone app (Flutter)
 ├── assets/                     orb preview images
 └── scripts/                    hyprland.lua, keyd-kairo.conf, kairo.service
 ```
@@ -389,6 +417,8 @@ kairo/
 | Google sign-in shows error 400 | Use Chrome, not Brave (Shields break it); the OAuth client must be a **Desktop app** and you must be a test user |
 | Mail or Calendar stops after 7 days | Publish your Google OAuth app ("In production") |
 | Big files fail with "insufficient" / 403 | `kairo google login` again so Kairo may upload to Google Drive |
+| `claude` or `codex` is not signed in | Run `claude` and use `/login`, or run `codex login` |
+| The phone app can't connect | Check Tailscale on both devices, `remote.enabled`, and `kairo activity -n 20` |
 | Links open in the wrong browser | Set `browser.bin`, `browser.mode: existing`, `browser.profile_directory` |
 | Delegation says "command not found" | Run `kairo service install` again from a normal terminal (it copies your PATH) |
 | Anything else | `kairo activity -n 30` and `journalctl --user -u kairo -f` |
@@ -400,6 +430,7 @@ kairo/
 ```bash
 make build      # go build
 make vet        # go vet
+make test       # Go and Flutter tests
 make install    # build + copy to ~/.local/bin (works while Kairo is running)
 make models     # local whisper + Piper models (only for the local voice)
 make hotkey     # install the keyd Space + K mapping

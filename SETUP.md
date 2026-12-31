@@ -56,7 +56,6 @@ kairo init            # creates ~/.kairo with config.yaml, persona.yaml, .env, s
 Open `~/.kairo/.env` and paste your keys after the `=`:
 
 ```
-ANTHROPIC_API_KEY=        required: console.anthropic.com
 ELEVENLABS_API_KEY=       required for voice: elevenlabs.io → Profile → API keys
 TYPESAFE_API_KEY=         optional: Jev fast decisions (typesafe.ai)
 GOOGLE_CLIENT_ID=         step 5
@@ -67,6 +66,13 @@ SLACK_APP_TOKEN=          optional
 ```
 
 Keep this file private and never commit it.
+
+Kairo thinks with Claude Code on your Claude plan, so it needs no Anthropic key. Sign in once:
+
+```bash
+claude            # then type /login
+codex login       # optional: takes over when Claude's limit is reached
+```
 
 **Check:**
 ```bash

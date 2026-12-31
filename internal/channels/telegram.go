@@ -110,7 +110,7 @@ func (t *Telegram) SendFile(ctx context.Context, path, caption string) error {
 	req.Header.Set("Content-Type", form.FormDataContentType())
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return err
+		return withoutURL(err)
 	}
 	defer resp.Body.Close()
 	var out struct {
@@ -122,6 +122,15 @@ func (t *Telegram) SendFile(ctx context.Context, path, caption string) error {
 		return fmt.Errorf("telegram sendDocument: %s", out.Description)
 	}
 	return nil
+}
+
+// withoutURL drops the address from a network error: it holds the bot token.
+func withoutURL(err error) error {
+	var failed *url.Error
+	if errors.As(err, &failed) {
+		return failed.Err
+	}
+	return err
 }
 
 func (t *Telegram) updates(ctx context.Context, offset int64, timeout int) ([]tgUpdate, error) {
@@ -137,7 +146,7 @@ func (t *Telegram) call(ctx context.Context, method string, body any, result any
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return err
+		return withoutURL(err)
 	}
 	defer resp.Body.Close()
 	var out struct {

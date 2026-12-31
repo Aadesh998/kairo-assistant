@@ -79,7 +79,52 @@ var safeCommands = map[string]bool{
 	"wc": true, "grep": true, "find": true, "which": true, "ps": true, "uname": true,
 }
 
-var safeGit = map[string]bool{"status": true, "log": true, "diff": true, "branch": true, "show": true}
+var safeGit = map[string]bool{"status": true, "log": true, "diff": true, "show": true}
+
+// A command runs without asking only when it is one plain line: no pipes,
+// quotes, variables, globs or redirects that could hide something else.
+var (
+	plainCommand = regexp.MustCompile(`^[A-Za-z0-9 _./~=:,+@%-]+$`)
+	plainFlag    = regexp.MustCompile(`^(-[A-Za-z0-9]+|--[a-z-]+(=[A-Za-z0-9]+)?)$`)
+	appName      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+)
+
+var safeFind = map[string]bool{
+	"-name": true, "-iname": true, "-type": true, "-maxdepth": true, "-mindepth": true,
+	"-size": true, "-mtime": true, "-mmin": true, "-empty": true, "-print": true,
+}
+
+func safeCommand(fields []string, dir string) bool {
+	name, args := fields[0], fields[1:]
+	if name == "git" {
+		if len(args) == 0 || !safeGit[args[0]] {
+			return false
+		}
+		args = args[1:]
+	} else if !safeCommands[name] {
+		return false
+	}
+	for _, arg := range args {
+		if !strings.HasPrefix(arg, "-") {
+			// `ps e` prints the environment; `git show HEAD:file` names a file.
+			if name == "ps" && arg != "aux" || name == "git" && strings.Contains(arg, ":") || protectedPath(arg, dir) {
+				return false
+			}
+			continue
+		}
+		switch {
+		case name == "find":
+			if !safeFind[arg] {
+				return false
+			}
+		case !plainFlag.MatchString(arg), strings.HasPrefix(arg, "--output"):
+			return false
+		case name == "grep" && (strings.HasPrefix(arg, "--") || strings.ContainsAny(arg, "rRdf")):
+			return false // could read a whole folder, protected files included
+		}
+	}
+	return true
+}
 
 func Check(tool string, in map[string]any) (Level, string) {
 	text := func(key string) string {
@@ -88,23 +133,36 @@ func Check(tool string, in map[string]any) (Level, string) {
 	}
 	switch tool {
 	case "run_command":
-		if Protected(text("command")) {
-			return Never, "run_command"
+		dir := text("dir")
+		if dir == "" {
+			dir = "~/"
 		}
-		return checkCommand(text("command"))
+		if Protected(text("command")) || protectedPath(dir, "~/") {
+			return Never, tool
+		}
+		return checkCommand(text("command"), dir)
+	case "open_app":
+		// The desktop runs this through a shell, so only a bare app name is safe.
+		command := text("command")
+		if Protected(command) || never(command) {
+			return Never, tool
+		}
+		if !appName.MatchString(command) {
+			return Ask, tool
+		}
 	case "delegate_task":
-		if Protected(text("dir")) || Protected(text("task")) {
+		if protectedPath(text("dir"), "") || Protected(text("task")) {
 			return Never, tool
 		}
 		return Ask, "delegate_task:" + text("agent") + ":" + text("dir")
 	case "send_file":
-		if Protected(text("path")) {
+		if protectedPath(text("path"), "") {
 			return Never, tool
 		}
 		return Ask, tool
 	case "read_file", "list_dir":
-		path := text("path")
-		if Protected(path) || strings.HasPrefix(path, "/etc") || strings.HasPrefix(path, "/boot") {
+		path := resolve(text("path"), "")
+		if protectedPath(path, "") || strings.HasPrefix(path, "/etc") || strings.HasPrefix(path, "/boot") {
 			return Never, tool
 		}
 	case "browser_read", "open_url":
@@ -119,27 +177,25 @@ func Check(tool string, in map[string]any) (Level, string) {
 	return level, tool
 }
 
-func checkCommand(command string) (Level, string) {
+func never(command string) bool {
 	for _, p := range neverPatterns {
 		if p.MatchString(command) {
-			return Never, "run_command"
+			return true
 		}
 	}
+	return false
+}
+
+func checkCommand(command, dir string) (Level, string) {
 	fields := strings.Fields(command)
-	if len(fields) == 0 {
+	if len(fields) == 0 || never(command) {
 		return Never, "run_command"
 	}
 	action := "run_command:" + fields[0]
 	if len(fields) > 1 && !strings.HasPrefix(fields[1], "-") && !strings.ContainsAny(fields[1], "/.~") {
 		action += " " + fields[1]
 	}
-	if strings.ContainsAny(command, ";&`>") || strings.Contains(command, "$(") {
-		return Ask, action
-	}
-	if safeCommands[fields[0]] {
-		return Safe, action
-	}
-	if fields[0] == "git" && len(fields) > 1 && safeGit[fields[1]] {
+	if plainCommand.MatchString(command) && safeCommand(fields, dir) {
 		return Safe, action
 	}
 	return Ask, action
@@ -148,11 +204,11 @@ func checkCommand(command string) (Level, string) {
 var secretWords = regexp.MustCompile(`(?i)\b(passwords?|passwd|passcodes?|otp|pin\s*code|api[\s_-]?keys?|secret|tokens?|private[\s_-]?key|credentials?|cvv|card\s*number|ssn)\b|sk-[a-z0-9_-]{10,}|ghp_[a-z0-9]{20,}|AKIA[0-9A-Z]{16}`)
 
 // Critical reports whether an Ask action still needs the owner's yes even when
-// the owner asked for it directly: shell commands, handing work to another
+// the owner asked for it directly, and is never learned: shell commands, handing work to another
 // agent, and anything that touches secrets (.env, passwords, keys, tokens).
 func Critical(tool string, in map[string]any) bool {
 	switch tool {
-	case "run_command", "delegate_task":
+	case "run_command", "open_app", "delegate_task":
 		return true
 	}
 	data, _ := json.Marshal(in)

@@ -16,7 +16,7 @@ import (
 
 var listenCmd = &cobra.Command{
 	Use:   "listen",
-	Short: "Wake Kairo now, or open the chat window when voice is off (this is what Space + K runs)",
+	Short: "Wake Kairo now, or open the desktop app when voice is off (this is what Space + K runs)",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if cfg, err := config.Load(); err == nil && !cfg.Voice.Enabled {
 			return openChatWindow()

@@ -7,10 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go"
-
 	"kairo/internal/calendar"
 	"kairo/internal/config"
+	"kairo/internal/mcp"
 	"kairo/internal/skills"
 	"kairo/internal/store"
 )
@@ -103,16 +102,15 @@ func (r *Registry) Get(name string) (Tool, bool) {
 	return t, ok
 }
 
-func (r *Registry) Specs() []anthropic.BetaToolUnionParam {
-	var specs []anthropic.BetaToolUnionParam
+func (r *Registry) Specs() []mcp.Tool {
+	var specs []mcp.Tool
 	for _, name := range r.order {
 		t := r.tools[name]
-		tool := anthropic.BetaToolParam{
-			Name:        t.Name,
-			Description: anthropic.String(t.Description),
-			InputSchema: anthropic.BetaToolInputSchemaParam{Properties: t.Params, Required: t.Required},
+		schema := map[string]any{"type": "object", "properties": t.Params}
+		if len(t.Required) > 0 {
+			schema["required"] = t.Required
 		}
-		specs = append(specs, anthropic.BetaToolUnionParam{OfTool: &tool})
+		specs = append(specs, mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: schema})
 	}
 	return specs
 }

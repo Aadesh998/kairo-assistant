@@ -216,7 +216,9 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.offline = false
 		switch msg.Kind {
 		case "step":
-			m.step = msg.Text
+			if msg.Session == "chat" {
+				m.step = msg.Text
+			}
 		case "ask":
 			e := chat.Event(msg)
 			m.ask = &e

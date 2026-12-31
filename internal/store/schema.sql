@@ -84,3 +84,27 @@ CREATE TABLE IF NOT EXISTS scheduled (
   status TEXT NOT NULL DEFAULT 'pending',
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL DEFAULT '',
+  engine TEXT NOT NULL DEFAULT 'auto',
+  updated_at TEXT NOT NULL,
+  claude_id TEXT NOT NULL DEFAULT '',
+  claude_seen INTEGER NOT NULL DEFAULT 0,
+  codex_id TEXT NOT NULL DEFAULT '',
+  codex_seen INTEGER NOT NULL DEFAULT 0,
+  compacted_id INTEGER NOT NULL DEFAULT 0
+);
+
+INSERT OR IGNORE INTO sessions (id, title, updated_at)
+  SELECT thread, upper(substr(thread, 1, 1)) || substr(thread, 2), max(at) FROM messages GROUP BY thread;
+
+CREATE INDEX IF NOT EXISTS messages_thread ON messages (thread, id);
+
+CREATE TABLE IF NOT EXISTS devices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  seen_at TEXT NOT NULL
+);

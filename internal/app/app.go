@@ -74,7 +74,7 @@ func Build(withVoice bool) (*App, error) {
 	policy.Protect(cfg.Guardrails.ProtectedPaths)
 	library := skills.Load(cfg.Skills)
 	registry := tools.New(tools.Deps{Config: cfg, Store: s, Calendar: a.Calendar, Notify: a.Update, StopJobs: a.StopJobs, Skills: library, SendFile: a.SendFile})
-	brain := llm.New(cfg.Model, cfg.Effort)
+	brain := &llm.Client{Model: cfg.Model, Effort: cfg.Effort, CodexModel: cfg.CodexModel}
 	fast := jev.New(cfg.Jev.Model)
 	a.Memory = &memory.Manager{Config: cfg, Store: s, LLM: brain, Jev: fast, Learner: a.Learner}
 	a.Agent = &agent.Agent{
@@ -89,6 +89,7 @@ func Build(withVoice bool) (*App, error) {
 		Memory:    a.Memory,
 		Skills:    library,
 		OnStep:    a.showStep,
+		OnEvent:   a.Events.Publish,
 	}
 	a.Mail = &mail.Watcher{
 		Config: cfg.Mail,
@@ -155,7 +156,7 @@ func (a *App) StopJobs() int {
 }
 
 func (a *App) StopAll() {
-	a.Agent.Stop()
+	a.Agent.Stop("")
 	a.StopJobs()
 	if a.Voice != nil {
 		a.Voice.Sleep()
@@ -175,6 +176,7 @@ func (a *App) showCard(r *approval.Request) {
 	a.cardMu.Lock()
 	a.card = r
 	a.cardMu.Unlock()
+	a.Events.Publish(chat.Event{Kind: "approvals"})
 	if r == nil {
 		a.Events.Publish(chat.Event{Kind: "asked"})
 		if a.Voice != nil {
@@ -182,7 +184,7 @@ func (a *App) showCard(r *approval.Request) {
 		}
 		return
 	}
-	a.Events.Publish(chat.Event{Kind: "ask", ID: r.ID, Text: r.Question})
+	a.Events.Publish(chat.Event{Kind: "ask", ID: r.ID, Text: r.Question, Session: r.Session})
 	if a.Voice == nil {
 		go exec.Command("notify-send", "-u", "critical", "-a", a.Config.Name, "Needs your OK (Space + K)", r.Question).Run()
 		return
@@ -211,8 +213,8 @@ func (a *App) AnswerCard() {
 	}
 }
 
-func (a *App) showStep(text string) {
-	a.Events.Publish(chat.Event{Kind: "step", Text: text})
+func (a *App) showStep(session, text string) {
+	a.Events.Publish(chat.Event{Kind: "step", Text: text, Session: session})
 	if a.Voice != nil && a.Voice.Awake() {
 		voice.SetMode("thinking", text)
 	}

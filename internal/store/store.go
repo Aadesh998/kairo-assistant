@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"os"
+	"regexp"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -24,7 +25,7 @@ func Open() (*Store, error) {
 	if err := os.MkdirAll(config.Home(), 0o700); err != nil {
 		return nil, err
 	}
-	dsn := "file:" + config.Path("kairo.db") + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+	dsn := "file:" + config.Path("kairo.db") + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=secure_delete(1)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -32,7 +33,42 @@ func Open() (*Store, error) {
 	if _, err := db.Exec(schema); err != nil {
 		return nil, err
 	}
-	return &Store{db: db}, nil
+	s := &Store{db: db}
+	return s, s.hideTokens()
+}
+
+var botToken = regexp.MustCompile(`bot\d+:[\w-]+`)
+
+// hideTokens removes Telegram bot tokens that older versions logged.
+func (s *Store) hideTokens() error {
+	rows, err := s.db.Query(`SELECT id, text FROM activity WHERE text LIKE '%api.telegram.org/bot%:%'`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	found := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var text string
+		if err := rows.Scan(&id, &text); err != nil {
+			return err
+		}
+		found[id] = botToken.ReplaceAllString(text, "bot<hidden>")
+	}
+	if err := rows.Err(); err != nil || len(found) == 0 {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for id, text := range found {
+		if _, err := tx.Exec(`UPDATE activity SET text = ? WHERE id = ?`, text, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) Close() error {

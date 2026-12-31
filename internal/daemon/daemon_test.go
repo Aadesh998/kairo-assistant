@@ -1,0 +1,331 @@
+package daemon
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"kairo/internal/agent"
+	"kairo/internal/app"
+	"kairo/internal/approval"
+	"kairo/internal/mcp"
+	"kairo/internal/store"
+)
+
+// The test binary also plays claude, codex and `kairo mcp`.
+func TestMain(m *testing.M) {
+	name := filepath.Base(os.Args[0])
+	switch {
+	case name == "claude" || name == "codex":
+		fakeEngine(name)
+	case len(os.Args) == 3 && os.Args[1] == "mcp":
+		mcp.Bridge(os.Args[2])
+	default:
+		os.Exit(m.Run())
+	}
+}
+
+// fakeEngine logs its arguments and prompt, runs the tool calls listed in
+// $FAKE/<name>.calls and answers, or reports a limit if $FAKE/<name>.limit exists.
+func fakeEngine(name string) {
+	dir := os.Getenv("FAKE")
+	prompt, _ := io.ReadAll(os.Stdin)
+	log, _ := os.OpenFile(filepath.Join(dir, name+".log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	fmt.Fprintf(log, "ARGS %s\nKEY[%s]\n%s\n=====\n", strings.Join(os.Args[1:], " "), os.Getenv("ANTHROPIC_API_KEY"), prompt)
+	log.Close()
+	socket := ""
+	for _, a := range os.Args {
+		if i := strings.Index(a, "/run-"); i >= 0 {
+			start := strings.LastIndex(a[:i], `"`) + 1
+			socket = a[start : i+strings.Index(a[i:], `"`)]
+		}
+	}
+	out := ""
+	if calls, err := os.ReadFile(filepath.Join(dir, name+".calls")); err == nil && socket != "" {
+		cmd := exec.Command(os.Args[0], "mcp", socket)
+		self, _ := os.Executable()
+		cmd.Path, cmd.Args[0] = self, "kairo"
+		in, _ := cmd.StdinPipe()
+		stdout, _ := cmd.StdoutPipe()
+		cmd.Start()
+		lines := bufio.NewReader(stdout)
+		for i, call := range strings.Split(strings.TrimSpace(string(calls)), "\n") {
+			fmt.Fprintf(in, `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":%s}`+"\n", i, call)
+			reply, _ := lines.ReadString('\n')
+			out += reply
+		}
+		in.Close()
+		cmd.Wait()
+	}
+	_, err := os.Stat(filepath.Join(dir, name+".limit"))
+	limited := err == nil
+	quoted, _ := json.Marshal(name + " says " + out)
+	switch {
+	case name == "claude" && limited:
+		fmt.Printf(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":%d}}`+"\n", time.Now().Add(time.Hour).Unix())
+		fmt.Println(`{"type":"result","is_error":true,"result":"limit","session_id":"c-1"}`)
+		os.Exit(1)
+	case name == "claude":
+		fmt.Printf(`{"type":"result","is_error":false,"result":%s,"session_id":"c-1"}`+"\n", quoted)
+	case limited:
+		fmt.Println(`{"type":"turn.failed","error":{"message":"You've hit your usage limit."}}`)
+		os.Exit(1)
+	default:
+		fmt.Println(`{"type":"thread.started","thread_id":"x-1"}`)
+		fmt.Printf(`{"type":"item.completed","item":{"type":"agent_message","text":%s}}`+"\n", quoted)
+		fmt.Println(`{"type":"turn.completed"}`)
+	}
+}
+
+type fixture struct {
+	*app.App
+	t   *testing.T
+	dir string
+}
+
+func setup(t *testing.T) fixture {
+	dir := t.TempDir()
+	home, err := os.MkdirTemp("", "k") // unix socket paths must stay short
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	exe, _ := os.Executable()
+	os.Symlink(exe, filepath.Join(dir, "claude"))
+	os.Symlink(exe, filepath.Join(dir, "codex"))
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("FAKE", dir)
+	t.Setenv("KAIRO_HOME", home)
+	t.Setenv("ANTHROPIC_API_KEY", "must-not-be-used")
+	t.Setenv("TYPESAFE_API_KEY", "")
+	a, err := app.Build(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { a.Store.Close() })
+	a.Approvals.Card = nil
+	a.Approvals.Send = nil
+	return fixture{a, t, dir}
+}
+
+func (f fixture) file(name, text string) {
+	if err := os.WriteFile(filepath.Join(f.dir, name), []byte(text), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f fixture) ask(session, text string) string {
+	return f.Agent.Handle(context.Background(), agent.Input{Text: text, Origin: "app", Session: session})
+}
+
+func (f fixture) lastRun(engine string) string {
+	data, _ := os.ReadFile(filepath.Join(f.dir, engine+".log"))
+	runs := strings.Split(strings.TrimSuffix(string(data), "\n=====\n"), "\n=====\n")
+	return runs[len(runs)-1]
+}
+
+func want(t *testing.T, text, part string, yes bool) {
+	t.Helper()
+	if strings.Contains(text, part) != yes {
+		t.Errorf("contains %q = %v, want %v, in:\n%s", part, !yes, yes, text)
+	}
+}
+
+func TestSessionResumesOnSubscription(t *testing.T) {
+	f := setup(t)
+	f.file("claude.calls", `{"name":"list_dir","arguments":{"path":"`+f.dir+`"}}`)
+	want(t, f.ask("s1", "look around"), "claude.calls", true)
+	want(t, f.lastRun("claude"), "KEY[]", true)
+	want(t, f.lastRun("claude"), "--resume", false)
+	f.ask("s1", "again")
+	want(t, f.lastRun("claude"), "--resume c-1", true)
+	want(t, f.lastRun("claude"), "look around", false)
+	f.ask("s2", "other")
+	want(t, f.lastRun("claude"), "--resume", false)
+	list, _ := f.Store.MessagesAfter("s1", 0, 100)
+	var roles []string
+	for _, m := range list {
+		roles = append(roles, m.Role)
+	}
+	if !slices.Equal(roles, []string{"user", "step", "assistant", "user", "step", "assistant"}) {
+		t.Errorf("history = %v", roles)
+	}
+}
+
+func TestClaudeLimitContinuesOnCodexAndBack(t *testing.T) {
+	f := setup(t)
+	f.ask("s1", "first request")
+	f.file("claude.calls", `{"name":"add_task","arguments":{"title":"pay rent"}}`)
+	f.file("claude.limit", "")
+	want(t, f.ask("s1", "second request"), "codex says", true)
+	run := f.lastRun("codex")
+	want(t, run, "first request", true)
+	want(t, run, "already ran", true)
+	want(t, run, "pay rent", true)
+	claudeRuns, _ := os.ReadFile(filepath.Join(f.dir, "claude.log"))
+	f.ask("s1", "third request")
+	want(t, f.lastRun("codex"), "resume", true)
+	want(t, f.lastRun("codex"), "first request", false)
+	if now, _ := os.ReadFile(filepath.Join(f.dir, "claude.log")); len(now) != len(claudeRuns) {
+		t.Error("Claude was tried again before its limit reset")
+	}
+	os.Remove(filepath.Join(f.dir, "claude.limit"))
+	f.Store.Set("claude_limited_until", "")
+	want(t, f.ask("s1", "fourth request"), "claude says", true)
+	want(t, f.lastRun("claude"), "third request", true)
+	want(t, f.lastRun("claude"), "first request", false)
+}
+
+func TestBothLimitsAreReported(t *testing.T) {
+	f := setup(t)
+	f.file("claude.limit", "")
+	f.file("codex.limit", "")
+	want(t, f.ask("s1", "hello there"), "codex usage limit reached", true)
+}
+
+func TestToolLimitAndDenial(t *testing.T) {
+	f := setup(t)
+	f.Config.MaxToolCalls = 1
+	f.Approvals.Send = func(r approval.Request) { go f.Approvals.Resolve(r.ID, approval.No) }
+	f.file("claude.calls", `{"name":"run_command","arguments":{"command":"touch `+f.dir+`/made"}}`+"\n"+`{"name":"list_tasks","arguments":{}}`)
+	reply := f.ask("s1", "make it")
+	want(t, reply, "did not approve", true)
+	want(t, reply, "Limit of 1 tool calls", true)
+	if _, err := os.Stat(filepath.Join(f.dir, "made")); err == nil {
+		t.Error("a denied command ran")
+	}
+}
+
+func TestStopOnlyStopsOneSession(t *testing.T) {
+	f := setup(t)
+	f.file("claude.calls", `{"name":"run_command","arguments":{"command":"make x"}}`)
+	replies := map[string]chan string{"a": make(chan string, 1), "b": make(chan string, 1)}
+	for id, ch := range replies {
+		go func() { ch <- f.ask(id, "wait for approval") }()
+	}
+	waitFor(t, func() bool { return f.Approvals.Pending() == 2 })
+	f.Agent.Stop("a")
+	if got := <-replies["a"]; got != "Stopped." {
+		t.Errorf("a = %q", got)
+	}
+	if !f.Agent.Running("b") || f.Agent.Running("a") {
+		t.Error("only b should still run")
+	}
+	f.Agent.Stop("")
+	<-replies["b"]
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	for range 500 {
+		if ok() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("timed out")
+}
+
+func TestRemoteNeedsPairing(t *testing.T) {
+	f := setup(t)
+	srv := httptest.NewServer(remoteHandler(f.Store, routes(context.Background(), f.App)))
+	defer srv.Close()
+	call := func(method, path, token, body string) (int, string) {
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(data)
+	}
+	for _, path := range []string{"/api/state", "/events", "/chat"} {
+		if code, _ := call("GET", path, "", ""); code != 401 {
+			t.Errorf("%s without a token = %d", path, code)
+		}
+	}
+	code := StartPairing(f.Store)
+	for range pairAttempts {
+		if status, _ := call("POST", "/pair", "", `{"code":"WRONG"}`); status != 403 {
+			t.Errorf("wrong code = %d", status)
+		}
+	}
+	if status, _ := call("POST", "/pair", "", `{"code":"`+code+`"}`); status != 403 {
+		t.Error("the code must stop working after too many tries")
+	}
+	code = StartPairing(f.Store)
+	_, body := call("POST", "/pair", "", `{"code":"`+strings.ToLower(code)+`","name":"phone"}`)
+	var paired struct{ Token string }
+	json.Unmarshal([]byte(body), &paired)
+	if status, _ := call("POST", "/pair", "", `{"code":"`+code+`"}`); status != 403 {
+		t.Error("a code must work only once")
+	}
+	_, body = call("POST", "/api/sessions", paired.Token, "")
+	var made struct{ ID string }
+	json.Unmarshal([]byte(body), &made)
+	if status, _ := call("POST", "/api/sessions/"+made.ID+"/messages", paired.Token, `{"text":"hello from the phone"}`); status != 202 {
+		t.Errorf("send = %d", status)
+	}
+	waitFor(t, func() bool {
+		_, body = call("GET", "/api/sessions/"+made.ID+"/messages", paired.Token, "")
+		return strings.Contains(body, "claude says")
+	})
+	_, body = call("GET", "/api/state", paired.Token, "")
+	want(t, body, `"title":"hello from the phone"`, true)
+	devices, _ := f.Store.Devices()
+	f.Store.RemoveDevice(devices[0].ID)
+	if status, _ := call("GET", "/api/state", paired.Token, ""); status != 401 {
+		t.Error("a removed device must lose access")
+	}
+}
+
+func TestShellIsNeverLearnedAndShownInFull(t *testing.T) {
+	f := setup(t)
+	for range 10 {
+		f.Learner.Reward("run_command:python3", 1, "test")
+	}
+	long := "python3 -c '" + strings.Repeat("x", 400) + " && END'"
+	call, _ := json.Marshal(map[string]any{"name": "run_command", "arguments": map[string]any{"command": long}})
+	f.file("claude.calls", string(call))
+	asked := make(chan string, 1)
+	f.Approvals.Send = func(r approval.Request) {
+		asked <- r.Question
+		go f.Approvals.Resolve(r.ID, approval.No)
+	}
+	f.ask("s1", "run it")
+	select {
+	case q := <-asked:
+		want(t, q, long, true)
+	default:
+		t.Error("a learned command ran without asking")
+	}
+	call, _ = json.Marshal(map[string]any{"name": "run_command", "arguments": map[string]any{"command": "python3 " + strings.Repeat("x", 3000)}})
+	f.file("claude.calls", string(call))
+	want(t, f.ask("s1", "run it"), "too long for the owner", true)
+}
+
+func TestOldTokensAreHidden(t *testing.T) {
+	f := setup(t)
+	f.Store.Log("error", `Post "https://api.telegram.org/bot123:SEC-RET_x/getUpdates": down`)
+	s, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	list, _ := s.Activity(time.Now().Add(-time.Hour), 0, 10)
+	want(t, list[0].Text, "SEC-RET", false)
+	want(t, list[0].Text, "bot<hidden>/getUpdates", true)
+}

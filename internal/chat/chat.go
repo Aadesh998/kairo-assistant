@@ -19,11 +19,15 @@ import (
 )
 
 // Event kinds: "step" (agent progress), "ask" (approval waiting, ID set),
-// "asked" (no approval waiting), "notice" (reminder, job result, alert).
+// "asked" (no approval waiting), "notice" (reminder, job result, alert),
+// "message" (a session has new messages or steps), "status" (a session
+// started or stopped working), "approvals" (the open questions changed).
 type Event struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id,omitempty"`
 	Text string `json:"text,omitempty"`
+
+	Session string `json:"session,omitempty"`
 }
 
 func SocketPath() string {

@@ -1,0 +1,326 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'api.dart';
+import 'composer.dart';
+import 'main.dart';
+import 'messages.dart';
+import 'model.dart';
+import 'sidebar.dart';
+import 'theme.dart';
+
+class Home extends StatefulWidget {
+  const Home({super.key, required this.model, this.onUnpair});
+  final Model model;
+  final VoidCallback? onUnpair;
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  final scaffold = GlobalKey<ScaffoldState>();
+  String engine = 'auto'; // for the next new chat
+
+  Model get model => widget.model;
+
+  Future<bool> _send(String text) => attempt(() async {
+    final busy = model.open?.running ?? false;
+    if (model.openId == null) {
+      await model.start(text, engine);
+    } else {
+      await model.send(text);
+      if (busy) say('Queued. Kairo will start it after the current request.');
+    }
+  });
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: model,
+    builder: (context, _) {
+      final wide = MediaQuery.sizeOf(context).width >= 760;
+      final open = model.open;
+      final page = SafeArea(
+        child: Column(
+          children: [
+            _Header(model: model, onMenu: wide ? null : () => scaffold.currentState?.openDrawer()),
+            Expanded(
+              child: model.openId == null
+                  ? _Start(model: model, engine: engine, onEngine: (e) => setState(() => engine = e), onSend: _send)
+                  : _Conversation(key: ValueKey(model.openId), model: model),
+            ),
+            if (model.openId != null)
+              _Column(
+                child: Column(
+                  children: [
+                    Notices(model: model, session: model.openId),
+                    Composer(
+                      key: ValueKey('composer ${model.openId}'),
+                      hint: 'Reply to ${model.name}…',
+                      engine: open?.engine ?? 'auto',
+                      onEngine: (e) => attempt(() => model.change(model.openId!, engine: e)),
+                      onSend: _send,
+                      onStop: open?.running ?? false ? () => attempt(model.stop) : null,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+      return AnnotatedRegion(
+        value: Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+        child: PopScope(
+          canPop: model.openId == null,
+          onPopInvokedWithResult: (popped, _) {
+            if (!popped) model.show(null);
+          },
+          child: Scaffold(
+            key: scaffold,
+            drawer: wide
+                ? null
+                : Drawer(
+                    width: 300,
+                    shape: const RoundedRectangleBorder(),
+                    child: Sidebar(model: model, onUnpair: widget.onUnpair, onPicked: () => scaffold.currentState?.closeDrawer()),
+                  ),
+            body: wide
+                ? Row(
+                    children: [
+                      SizedBox(width: 268, child: Sidebar(model: model, onUnpair: widget.onUnpair)),
+                      Expanded(child: page),
+                    ],
+                  )
+                : page,
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// The reading column everything in the page lines up with.
+class _Column extends StatelessWidget {
+  const _Column({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Center(
+    heightFactor: 1,
+    child: Container(constraints: const BoxConstraints(maxWidth: 760), padding: const EdgeInsets.symmetric(horizontal: 20), child: child),
+  );
+}
+
+class _Header extends StatelessWidget {
+  const _Header({required this.model, this.onMenu});
+  final Model model;
+  final VoidCallback? onMenu;
+
+  Future<void> _rename(BuildContext context, Session s) async {
+    final name = TextEditingController(text: s.title);
+    final title = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Rename chat'),
+        content: TextField(controller: name, autofocus: true, onSubmitted: (v) => Navigator.pop(context, v)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, name.text), child: const Text('Rename')),
+        ],
+      ),
+    );
+    if (title != null && title.trim().isNotEmpty) await attempt(() => model.change(s.id, title: title));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = model.open;
+    return SizedBox(
+      height: 56,
+      child: Row(
+        children: [
+          SizedBox(width: onMenu == null ? 16 : 4),
+          if (onMenu != null)
+            Badge(
+              isLabelVisible: model.approvals.any((a) => a.session != model.openId),
+              backgroundColor: Theme.of(context).colorScheme.tertiary,
+              alignment: const Alignment(.5, -.5),
+              child: IconButton(tooltip: 'Chats', onPressed: onMenu, icon: const Icon(Icons.menu)),
+            ),
+          if (s != null)
+            Flexible(
+              child: Tooltip(
+                message: 'Rename chat',
+                child: TextButton(
+                  onPressed: () => _rename(context, s),
+                  style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface),
+                  child: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ),
+          const SizedBox(width: 12),
+        ],
+      ),
+    );
+  }
+}
+
+class _Start extends StatelessWidget {
+  const _Start({required this.model, required this.engine, required this.onEngine, required this.onSend});
+  final Model model;
+  final String engine;
+  final ValueChanged<String> onEngine;
+  final Future<bool> Function(String) onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    final hour = DateTime.now().hour;
+    final time = hour < 5 || hour >= 17
+        ? 'evening'
+        : hour < 12
+        ? 'morning'
+        : 'afternoon';
+    final owner = model.owner.split(' ').first;
+    return Align(
+      alignment: const Alignment(0, -.3),
+      child: SingleChildScrollView(
+        child: _Column(
+          child: Column(
+            children: [
+              Image.asset('assets/orb.png', width: 56, height: 56, excludeFromSemantics: true),
+              const SizedBox(height: 18),
+              Text(
+                owner.isEmpty ? 'Good $time' : 'Good $time, $owner',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontFamily: serif, fontSize: 34, height: 1.2, fontWeight: FontWeight.w400),
+              ),
+              const SizedBox(height: 28),
+              Notices(model: model, session: null),
+              Composer(hint: 'What should ${model.name} do?', engine: engine, onEngine: onEngine, onSend: onSend, minLines: 2),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Conversation extends StatelessWidget {
+  const _Conversation({super.key, required this.model});
+  final Model model;
+
+  @override
+  Widget build(BuildContext context) {
+    final running = model.open?.running ?? false;
+    // A run of steps becomes one block.
+    final items = <Object>[];
+    for (final m in model.messages) {
+      if (m.role != 'step') {
+        items.add(m);
+      } else if (items.lastOrNull case final List<Message> steps) {
+        steps.add(m);
+      } else {
+        items.add([m]);
+      }
+    }
+    if (running && items.lastOrNull is! List<Message>) items.add(<Message>[]);
+    return SelectionArea(
+      child: ListView.builder(
+        reverse: true, // stays at the newest message
+        padding: const EdgeInsets.only(bottom: 20),
+        itemCount: items.length,
+        itemBuilder: (_, i) {
+          final at = items.length - 1 - i;
+          return _Column(
+            key: ValueKey(at), // keeps an opened step list open
+            child: SizedBox(
+              width: double.infinity,
+              child: switch (items[at]) {
+                List<Message> steps => Steps(steps, working: running && i == 0),
+                Message(role: 'user', :final text) => UserMessage(text),
+                Message(:final text) => Reply(text),
+                _ => const SizedBox(),
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Connection trouble, Claude's limit, and the questions waiting for an answer.
+class Notices extends StatelessWidget {
+  const Notices({super.key, required this.model, required this.session});
+  final Model model;
+  final String? session;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme, until = model.claudeLimitedUntil;
+    Widget note(String text, Color color) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Text(text, textAlign: TextAlign.center, style: TextStyle(color: color, fontSize: 13)),
+    );
+    return Column(
+      children: [
+        if (model.error != null) note(model.error!, colors.error),
+        if (until != null) note('Claude\'s limit resets at ${TimeOfDay.fromDateTime(until).format(context)}. Until then, Auto uses Codex.', colors.onSurfaceVariant),
+        // Questions without a session (joining a meeting) show everywhere.
+        for (final a in model.approvals)
+          if (session == null || a.session == session || a.session.isEmpty) _Question(model: model, approval: a),
+      ],
+    );
+  }
+}
+
+class _Question extends StatelessWidget {
+  const _Question({required this.model, required this.approval});
+  final Model model;
+  final Approval approval;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme, a = approval;
+    final cut = a.question.indexOf('\n');
+    final asks = cut < 0 ? a.question : a.question.substring(0, cut), detail = cut < 0 ? '' : a.question.substring(cut + 1);
+    void answer(String value) => attempt(() => model.answer(a, value));
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.tertiary),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(asks, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+          if (a.reason.isNotEmpty) Text(a.reason, style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
+          if (detail.isNotEmpty)
+            Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(maxHeight: 200),
+              margin: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: colors.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
+              child: SingleChildScrollView(
+                child: SelectableText(detail, style: const TextStyle(fontFamily: 'monospace', fontSize: 13.5, height: 1.5)),
+              ),
+            ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton(onPressed: () => answer('yes'), child: const Text('Allow')),
+              OutlinedButton(onPressed: () => answer('no'), child: const Text('Deny')),
+              TextButton(onPressed: () => answer('later'), child: const Text('Not now')),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

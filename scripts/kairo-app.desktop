@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Kairo
+Comment=Your personal agent
+Exec=@APP@/kairo_app
+Icon=@APP@/data/flutter_assets/assets/orb.png
+Categories=Utility;

@@ -22,6 +22,7 @@ type Request struct {
 	Action   string
 	Question string
 	Reason   string
+	Session  string
 	Wait     time.Duration
 }
 
@@ -123,6 +124,13 @@ func (b *Broker) ResolveOnly(answer string) bool {
 		ch <- answer
 	}
 	return true
+}
+
+// Waiting lists the open questions, oldest first.
+func (b *Broker) Waiting() []Request {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]Request{}, b.waiting...)
 }
 
 func (b *Broker) Pending() int {

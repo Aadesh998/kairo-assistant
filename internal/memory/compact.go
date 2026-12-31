@@ -23,7 +23,7 @@ func (m *Manager) compactThreads(ctx context.Context) error {
 		return err
 	}
 	for _, thread := range threads {
-		ids, old, err := m.Store.OldestMessages(thread, max/2)
+		old, err := m.Store.OldestMessages(thread, max/2)
 		if err != nil || len(old) == 0 {
 			continue
 		}
@@ -40,8 +40,10 @@ func (m *Manager) compactThreads(ctx context.Context) error {
 		for _, line := range lines(summary) {
 			m.Store.AddMemory("summary", line)
 		}
-		m.Store.DeleteMessages(ids)
-		m.Store.Log("memory", fmt.Sprintf("compacted %d %s messages", len(ids), thread))
+		if err := m.Store.MarkCompacted(thread, old[len(old)-1].ID); err != nil {
+			return err
+		}
+		m.Store.Log("memory", fmt.Sprintf("summarized %d %s messages", len(old), thread))
 	}
 	return nil
 }

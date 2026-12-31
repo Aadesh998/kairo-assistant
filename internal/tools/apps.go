@@ -2,8 +2,11 @@ package tools
 
 import (
 	"context"
+	"errors"
+	"net/url"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 
 	"kairo/internal/config"
@@ -43,11 +46,28 @@ func appTools(browser config.Browser) []Tool {
 	}
 }
 
-func OpenInBrowser(browser config.Browser, url string) error {
-	if browser.Mode != "existing" {
-		return exec.Command("xdg-open", url).Start()
+// webURL lets only web pages through: anything else, such as a browser flag or
+// a local file, could run or expose something.
+func webURL(raw string) (string, error) {
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
 	}
-	cmd := exec.Command(browser.Bin, "--profile-directory="+browser.ProfileDirectory, url)
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
+		return "", errors.New("only http and https pages can be opened")
+	}
+	return u.String(), nil
+}
+
+func OpenInBrowser(browser config.Browser, page string) error {
+	page, err := webURL(page)
+	if err != nil {
+		return err
+	}
+	if browser.Mode != "existing" {
+		return exec.Command("xdg-open", page).Start()
+	}
+	cmd := exec.Command(browser.Bin, "--profile-directory="+browser.ProfileDirectory, page)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

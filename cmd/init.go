@@ -48,7 +48,7 @@ var initCmd = &cobra.Command{
 			return err
 		}
 		fmt.Println("\nNext steps:")
-		fmt.Println("  1. Put your API keys in", config.Path(".env"))
+		fmt.Println("  1. Sign in to Claude Code (run claude, then /login) and put your other keys in", config.Path(".env"))
 		fmt.Println("  2. Download voice models: make models")
 		fmt.Println("  3. Connect Google: kairo google login, then set mail.enabled, mail.address and calendar.enabled in", config.Path("config.yaml"))
 		fmt.Println("  4. Write your daily routine in", config.Path("persona.yaml"))

@@ -67,6 +67,10 @@ func browserTools(cfg config.Browser) []Tool {
 }
 
 func OpenPage(cfg config.Browser, url string) (*rod.Page, error) {
+	url, err := webURL(url)
+	if err != nil {
+		return nil, err
+	}
 	browserMu.Lock()
 	defer browserMu.Unlock()
 	page, err := openPage(cfg, url)

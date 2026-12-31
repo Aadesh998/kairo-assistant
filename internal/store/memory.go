@@ -1,14 +1,19 @@
 package store
 
+import "time"
+
 type Memory struct {
 	ID   int64
 	Kind string
 	Text string
 }
 
+// Message roles: user, assistant, and step for something Kairo did in between.
 type Message struct {
+	ID   int64
 	Role string
 	Text string
+	At   time.Time
 }
 
 func (s *Store) AddMemory(kind, text string) (int64, error) {
@@ -49,14 +54,32 @@ func (s *Store) queryMemories(query string, args ...any) ([]Memory, error) {
 	return list, nil
 }
 
-func (s *Store) AddMessage(thread, role, text string) {
-	s.db.Exec(`INSERT INTO messages (thread, role, text, at) VALUES (?, ?, ?, ?)`, thread, role, text, now())
+func (s *Store) AddMessage(thread, role, text string) int64 {
+	res, err := s.db.Exec(`INSERT INTO messages (thread, role, text, at) VALUES (?, ?, ?, ?)`, thread, role, text, now())
+	if err != nil {
+		return 0
+	}
+	s.db.Exec(`UPDATE sessions SET updated_at = ? WHERE id = ?`, now(), thread)
+	id, _ := res.LastInsertId()
+	return id
 }
 
+// RecentMessages returns the last user and assistant messages, oldest first.
 func (s *Store) RecentMessages(thread string, limit int) ([]Message, error) {
-	rows, err := s.db.Query(
-		`SELECT role, text FROM (SELECT id, role, text FROM messages WHERE thread = ? ORDER BY id DESC LIMIT ?) ORDER BY id`,
+	return s.queryMessages(
+		`SELECT id, role, text, at FROM (SELECT * FROM messages WHERE thread = ? AND role != 'step' ORDER BY id DESC LIMIT ?) ORDER BY id`,
 		thread, limit)
+}
+
+// MessagesAfter returns the last messages newer than id with their steps, oldest first.
+func (s *Store) MessagesAfter(thread string, id int64, limit int) ([]Message, error) {
+	return s.queryMessages(
+		`SELECT id, role, text, at FROM (SELECT * FROM messages WHERE thread = ? AND id > ? ORDER BY id DESC LIMIT ?) ORDER BY id`,
+		thread, id, limit)
+}
+
+func (s *Store) queryMessages(query string, args ...any) ([]Message, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -64,12 +87,14 @@ func (s *Store) RecentMessages(thread string, limit int) ([]Message, error) {
 	var list []Message
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.Role, &m.Text); err != nil {
+		var at string
+		if err := rows.Scan(&m.ID, &m.Role, &m.Text, &at); err != nil {
 			return nil, err
 		}
+		m.At = parseTime(at)
 		list = append(list, m)
 	}
-	return list, nil
+	return list, rows.Err()
 }
 
 func (s *Store) MemoriesByKind(kind string) ([]Memory, error) {
@@ -81,8 +106,11 @@ func (s *Store) DeleteMemoriesByKind(kind string) error {
 	return err
 }
 
+// LongThreads lists sessions with more than max messages not yet summarized.
 func (s *Store) LongThreads(max int) ([]string, error) {
-	rows, err := s.db.Query(`SELECT thread FROM messages GROUP BY thread HAVING COUNT(*) > ?`, max)
+	rows, err := s.db.Query(
+		`SELECT m.thread FROM messages m JOIN sessions s ON s.id = m.thread
+		 WHERE m.id > s.compacted_id AND m.role != 'step' GROUP BY m.thread HAVING COUNT(*) > ?`, max)
 	if err != nil {
 		return nil, err
 	}
@@ -95,33 +123,20 @@ func (s *Store) LongThreads(max int) ([]string, error) {
 		}
 		list = append(list, t)
 	}
-	return list, nil
+	return list, rows.Err()
 }
 
-func (s *Store) OldestMessages(thread string, keep int) ([]int64, []Message, error) {
-	rows, err := s.db.Query(
-		`SELECT id, role, text FROM messages WHERE thread = ? AND id NOT IN (SELECT id FROM messages WHERE thread = ? ORDER BY id DESC LIMIT ?) ORDER BY id`,
-		thread, thread, keep)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	var ids []int64
-	var list []Message
-	for rows.Next() {
-		var id int64
-		var m Message
-		if err := rows.Scan(&id, &m.Role, &m.Text); err != nil {
-			return nil, nil, err
-		}
-		ids = append(ids, id)
-		list = append(list, m)
-	}
-	return ids, list, nil
+// OldestMessages returns the messages not yet summarized, except the newest keep.
+func (s *Store) OldestMessages(thread string, keep int) ([]Message, error) {
+	return s.queryMessages(
+		`SELECT id, role, text, at FROM messages WHERE thread = ?1 AND role != 'step'
+		 AND id > (SELECT compacted_id FROM sessions WHERE id = ?1)
+		 AND id NOT IN (SELECT id FROM messages WHERE thread = ?1 AND role != 'step' ORDER BY id DESC LIMIT ?2) ORDER BY id`,
+		thread, keep)
 }
 
-func (s *Store) DeleteMessages(ids []int64) {
-	for _, id := range ids {
-		s.db.Exec(`DELETE FROM messages WHERE id = ?`, id)
-	}
+// MarkCompacted remembers what is summarized; the messages stay as history.
+func (s *Store) MarkCompacted(thread string, id int64) error {
+	_, err := s.db.Exec(`UPDATE sessions SET compacted_id = ? WHERE id = ?`, id, thread)
+	return err
 }

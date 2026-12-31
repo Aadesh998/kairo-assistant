@@ -25,7 +25,10 @@ type Config struct {
 	Timezone string `yaml:"timezone"`
 	Model    string `yaml:"model"`
 	Effort   string `yaml:"effort"`
-	MaxSteps int    `yaml:"max_steps"`
+
+	CodexModel   string `yaml:"codex_model"`
+	MaxToolCalls int    `yaml:"max_tool_calls"`
+	Remote       Remote `yaml:"remote"`
 
 	DefaultDelegate string     `yaml:"default_delegate"`
 	Delegates       []Delegate `yaml:"delegates"`
@@ -41,6 +44,11 @@ type Config struct {
 	Skills          Skills     `yaml:"skills"`
 	Guardrails      Guardrails `yaml:"guardrails"`
 	UI              UI         `yaml:"ui"`
+}
+
+type Remote struct {
+	Enabled bool `yaml:"enabled"`
+	Port    int  `yaml:"port"`
 }
 
 type Skills struct {
@@ -174,6 +182,10 @@ func Expand(p string) string {
 
 func Load() (*Config, error) {
 	LoadEnv(Path(".env"))
+	// Claude Code and Codex would bill a key instead of using the subscription.
+	for _, key := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"} {
+		os.Unsetenv(key)
+	}
 	cfg := &Config{}
 	if err := yaml.Unmarshal([]byte(DefaultConfig), cfg); err != nil {
 		return nil, err

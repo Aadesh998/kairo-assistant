@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"time"
 
 	"kairo/internal/agent"
 	"kairo/internal/app"
@@ -14,6 +15,10 @@ import (
 
 // serveChat answers the chat window on ~/.kairo/kairo.sock (owner-only).
 func serveChat(ctx context.Context, a *app.App) {
+	mux := routes(ctx, a)
+	if a.Config.Remote.Enabled {
+		go serveRemote(ctx, a, mux)
+	}
 	path := chat.SocketPath()
 	os.Remove(path)
 	ln, err := net.Listen("unix", path)
@@ -22,7 +27,20 @@ func serveChat(ctx context.Context, a *app.App) {
 		return
 	}
 	os.Chmod(path, 0o600)
+	serveUntilDone(ctx, ln, mux)
+	os.Remove(path)
+}
+
+func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler) error {
+	server := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	stop := context.AfterFunc(ctx, func() { server.Close() })
+	defer stop()
+	return server.Serve(ln)
+}
+
+func routes(ctx context.Context, a *app.App) *http.ServeMux {
 	mux := http.NewServeMux()
+	addSessionRoutes(ctx, a, mux)
 	mux.HandleFunc("POST /chat", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Text string `json:"text"`
@@ -61,8 +79,18 @@ func serveChat(ctx context.Context, a *app.App) {
 		if flusher != nil {
 			flusher.Flush()
 		}
+		// Also tells a phone that lost its network that the stream is dead.
+		beat := time.NewTicker(20 * time.Second)
+		defer beat.Stop()
 		for {
 			select {
+			case <-beat.C:
+				if enc.Encode(chat.Event{Kind: "beat"}) != nil {
+					return
+				}
+				if flusher != nil {
+					flusher.Flush()
+				}
 			case e := <-events:
 				if enc.Encode(e) != nil {
 					return
@@ -77,11 +105,5 @@ func serveChat(ctx context.Context, a *app.App) {
 			}
 		}
 	})
-	server := &http.Server{Handler: mux}
-	go func() {
-		<-ctx.Done()
-		server.Close()
-		os.Remove(path)
-	}()
-	server.Serve(ln)
+	return mux
 }
