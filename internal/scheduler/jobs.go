@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os/exec"
@@ -12,12 +13,20 @@ import (
 	"kairo/internal/tools"
 )
 
+// maxJoinLate stops a computer that wakes up later from opening an old meeting.
+const maxJoinLate = 30 * time.Minute
+
 func (s *Scheduler) jobs(ctx context.Context, now time.Time) {
 	due, err := s.app.Store.DueScheduled(now)
-	if err != nil {
+	if err != nil || len(due) == 0 || !online() {
 		return
 	}
 	for _, j := range due {
+		if j.Kind == "join" && now.Sub(j.RunAt) > maxJoinLate {
+			s.app.Store.SetScheduledStatus(j.ID, "missed")
+			s.app.Notifier.Send(ctx, channels.Update{Text: fmt.Sprintf("⏭ Missed %s at %s: the computer was off or asleep.", cmp.Or(j.Title, "a meeting"), j.RunAt.Format("15:04, 2 Jan"))})
+			continue
+		}
 		s.app.Store.SetScheduledStatus(j.ID, "running")
 		go s.runJob(ctx, j)
 	}

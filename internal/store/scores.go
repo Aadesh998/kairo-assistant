@@ -46,6 +46,14 @@ func (s *Store) ResetScore(action string) error {
 	return err
 }
 
+// RoutineDone is RoutineRan without claiming the run.
+func (s *Store) RoutineDone(key string) bool {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM routine_runs WHERE key = ?`, key).Scan(&n)
+	return err != nil || n > 0
+}
+
+// RoutineRan claims the run: it is false only for the first caller.
 func (s *Store) RoutineRan(key string) bool {
 	res, err := s.db.Exec(`INSERT OR IGNORE INTO routine_runs (key, at) VALUES (?, ?)`, key, now())
 	if err != nil {

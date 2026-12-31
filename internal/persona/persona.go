@@ -66,12 +66,32 @@ func (r Routine) TriggerTime() string {
 	return at.Format("15:04")
 }
 
-func (r Routine) Due(now time.Time) bool {
+// maxLate is how long after its time a missed routine is still worth running.
+const maxLate = 4 * time.Hour
+
+// Due reports whether the routine should run now, and how late that is: the
+// computer may have been asleep at its time. It stays due until that window ends.
+func (r Routine) Due(now time.Time) (late time.Duration, due bool) {
 	day := strings.ToLower(now.Weekday().String()[:3])
 	if len(r.Days) > 0 && !slices.Contains(r.Days, day) {
-		return false
+		return 0, false
 	}
-	return now.Format("15:04") == r.TriggerTime()
+	at, err := time.Parse("15:04", r.TriggerTime())
+	if err != nil {
+		return 0, false
+	}
+	late = now.Sub(time.Date(now.Year(), now.Month(), now.Day(), at.Hour(), at.Minute(), 0, 0, now.Location()))
+	window := maxLate
+	if r.Do == "join_meeting" {
+		window = time.Duration(r.AskMinutesBefore+5) * time.Minute
+	}
+	return late, late >= 0 && late < window
+}
+
+// Key names the routine's run on one day. It does not use the position in
+// persona.yaml, so reordering the list never repeats a routine.
+func (r Routine) Key(now time.Time) string {
+	return strings.Join([]string{now.Format("2006-01-02"), r.At, r.Do, r.Title, r.Prompt}, "#")
 }
 
 func (r Routine) Label() string {

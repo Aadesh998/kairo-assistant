@@ -245,7 +245,7 @@ A session on **Auto** uses Claude. When Claude's usage limit is reached, the sam
 | A task is due | Reminder with Done / Snooze buttons |
 | Important email arrives | Notification, plus a task if action is needed |
 | A Claude Code job finishes | Result on screen and phone |
-| Every night 03:00 | Memory compaction |
+| Every night 03:00, or when the computer is next on | Memory compaction |
 | Evening | Summary of the day |
 
 ### Watching it
@@ -321,6 +321,9 @@ routine:
     days: [mon, tue, wed, thu, fri]
     do: greet_and_brief        # or evening_summary, or prompt: "<any instruction>"
 ```
+
+If the computer is off or asleep at that time, the routine runs once it is back online, up to 4 hours late on the same day.
+
 Meetings come from Google Calendar, so `routine` holds only fixed habits.
 
 ### Skills

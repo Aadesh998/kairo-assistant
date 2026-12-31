@@ -3,7 +3,8 @@ package scheduler
 import (
 	"context"
 	"fmt"
-	"strconv"
+	"net"
+	"strings"
 	"time"
 
 	"kairo/internal/agent"
@@ -30,21 +31,36 @@ func Run(ctx context.Context, a *app.App) {
 	}
 }
 
+// online reports whether the internet works; it often takes a while after waking.
+var online = func() bool {
+	conn, err := net.DialTimeout("tcp", "api.anthropic.com:443", 3*time.Second)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
+// claim takes a run that is due, once, and only when it can work: without
+// internet it stays due and is tried again.
+func (s *Scheduler) claim(key string) bool {
+	return !s.app.Store.RoutineDone(key) && online() && !s.app.Store.RoutineRan(key)
+}
+
 func RunRoutine(ctx context.Context, a *app.App, r persona.Routine) {
-	(&Scheduler{app: a}).runRoutine(ctx, r)
+	(&Scheduler{app: a}).runRoutine(ctx, r, 0)
 }
 
 func (s *Scheduler) check(ctx context.Context, now time.Time) {
-	for i, r := range s.app.Persona.Routine {
-		key := now.Format("2006-01-02") + "#" + strconv.Itoa(i)
-		if r.Due(now) && !s.app.Store.RoutineRan(key) {
-			go s.runRoutine(ctx, r)
+	for _, r := range s.app.Persona.Routine {
+		if late, due := r.Due(now); due && s.claim(r.Key(now)) {
+			go s.runRoutine(ctx, r, late)
 		}
 	}
 	s.reminders(ctx, now)
 	s.jobs(ctx, now)
 	s.calendar(ctx, now)
-	if now.Format("15:04") == s.app.Config.Memory.CompactAt && !s.app.Store.RoutineRan("compact#"+now.Format("2006-01-02")) {
+	if at := s.app.Config.Memory.CompactAt; at != "" && now.Format("15:04") >= at && s.claim("compact#"+now.Format("2006-01-02")) {
 		go func() {
 			if err := s.app.Memory.Compact(ctx); err != nil {
 				s.app.Store.Log("error", "memory compact: "+err.Error())
@@ -53,18 +69,23 @@ func (s *Scheduler) check(ctx context.Context, now time.Time) {
 	}
 }
 
-func (s *Scheduler) runRoutine(ctx context.Context, r persona.Routine) {
-	s.app.Store.Log("routine", r.At+" "+r.Label())
+func (s *Scheduler) runRoutine(ctx context.Context, r persona.Routine, late time.Duration) {
+	label, note := r.At+" "+r.Label(), ""
+	if late >= 10*time.Minute {
+		label += " (late, " + strings.TrimSuffix(late.Round(time.Minute).String(), "0s") + ")"
+		note = " This was due at " + r.At + " but the computer was off or asleep then. Fit the greeting and content to the current time, and leave out what is already over."
+	}
+	s.app.Store.Log("routine", label)
 	switch r.Do {
 	case "join_meeting":
 		s.meeting(ctx, r)
 	case "greet_and_brief":
-		s.autonomous(ctx, r, s.app.Persona.Greeting+" Greet me and give me a short spoken brief for today: my calendar meetings, important mail and open tasks.")
+		s.autonomous(ctx, r, s.app.Persona.Greeting+" Greet me and give me a short spoken brief for today: my calendar meetings, important mail and open tasks."+note)
 	case "evening_summary":
-		s.autonomous(ctx, r, "Give me a short evening summary: check recent_activity for what you did today and list what is still pending.")
+		s.autonomous(ctx, r, "Give me a short evening summary: check recent_activity for what you did today and list what is still pending."+note)
 	default:
 		if r.Prompt != "" {
-			s.autonomous(ctx, r, r.Prompt)
+			s.autonomous(ctx, r, r.Prompt+note)
 		}
 	}
 }
