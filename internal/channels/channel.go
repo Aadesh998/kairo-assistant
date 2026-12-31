@@ -16,6 +16,7 @@ type Update struct {
 	Text    string
 	Buttons []Button
 	Urgent  bool
+	Asks    bool // an approval question, which the phone app shows by itself
 }
 
 type Channel interface {

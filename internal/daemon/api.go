@@ -127,7 +127,13 @@ func addSessionRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 			http.Error(w, "empty message", http.StatusBadRequest)
 			return
 		}
-		go a.Agent.Handle(ctx, agent.Input{Text: in.Text, Origin: "app", Session: s.ID})
+		phone := r.Header.Get("Authorization") != "" // the desktop app needs no token
+		go func() {
+			reply := a.Agent.Handle(ctx, agent.Input{Text: in.Text, Origin: "app", Session: s.ID})
+			if now, err := a.Store.Session(s.ID); phone && reply != "" && err == nil {
+				a.Alert(s.ID, now.Title, reply)
+			}
+		}()
 		w.WriteHeader(http.StatusAccepted)
 	})
 	mux.HandleFunc("POST /api/sessions/{id}/stop", func(w http.ResponseWriter, r *http.Request) {
@@ -135,6 +141,7 @@ func addSessionRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 			a.Agent.Stop(s.ID)
 		}
 	})
+	mux.HandleFunc("GET /api/alerts", streamAlerts(ctx, a))
 	mux.HandleFunc("POST /api/approvals/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Answer string `json:"answer"`

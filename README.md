@@ -39,7 +39,7 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
 | **Meetings** | Syncs Google Calendar. Two minutes before a meeting with a Meet, Zoom or Teams link it shows a "Shall I join?" card, then opens it with mic and camera off. It can also join at a set time ("join the meet at 3"). |
 | **Gmail** | Watches your inbox over IMAP and rates each new mail as urgent, important, normal or ignore. Important mail gets a notification, and mail that needs action becomes a task with a due time. |
 | **Reminders and tasks** | "Remind me at 5 to send the invoice". Reminders survive restarts. You get a morning brief and an evening summary. |
-| **Notifications** | The orb pops up with the message, Kairo says it, and it's also sent to Telegram, Slack or WhatsApp. Quiet hours are respected. |
+| **Notifications** | The orb pops up with the message, Kairo says it, and it's also sent to the phone app, Telegram, Slack or WhatsApp. Quiet hours are respected. |
 | **Delegation** | Kairo never writes code itself. Coding tasks go to Claude Code (or Codex) in the background, and you get the result when it finishes. |
 | **Phone control** | Message Kairo on Telegram. Your PC does the work and the reply comes back to your phone, with approval buttons. |
 | **Send files** | "Send me the latest APK": files up to 50 MB arrive in Telegram or Slack. Bigger files are uploaded to your own Google Drive and the link is sent. Protected files are never sent. |
@@ -226,6 +226,8 @@ To connect the phone:
 1. Install Tailscale on the computer and the phone, with the same account.
 2. Set `remote.enabled: true` in `~/.kairo/config.yaml` and restart Kairo.
 3. Run `kairo pair` and enter the address and code in the app.
+
+The phone app notifies you even when it's closed: questions that need your OK, replies to requests you sent from the phone, and everything Kairo sends to Telegram. Tap one to open its chat. Allow notifications and "always run in background" when Android asks. The phone listens to your computer directly over Tailscale, without Google's push service, so Android keeps a small "Listening for alerts" entry. Alerts missed while the phone was offline arrive when it reconnects (the latest 20, up to a week old).
 
 Kairo listens on its Tailscale address only, and only paired devices get in. For a lost phone: `kairo pair ls`, then `kairo pair remove <id>`.
 
@@ -418,6 +420,7 @@ kairo/
 | Mail or Calendar stops after 7 days | Publish your Google OAuth app ("In production") |
 | Big files fail with "insufficient" / 403 | `kairo google login` again so Kairo may upload to Google Drive |
 | `claude` or `codex` is not signed in | Run `claude` and use `/login`, or run `codex login` |
+| No notifications on the phone | Allow them for Kairo in Android's settings, set its battery use to unrestricted, and open the app once |
 | The phone app can't connect | Check Tailscale on both devices, `remote.enabled`, and `kairo activity -n 20` |
 | Links open in the wrong browser | Set `browser.bin`, `browser.mode: existing`, `browser.profile_directory` |
 | Delegation says "command not found" | Run `kairo service install` again from a normal terminal (it copies your PATH) |

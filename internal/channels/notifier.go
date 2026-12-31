@@ -10,6 +10,8 @@ import (
 )
 
 type Notifier struct {
+	OnSend func(text string) // the phone app
+
 	list []Channel
 	cfg  config.Notify
 	log  func(kind, text string)
@@ -58,6 +60,9 @@ func (n *Notifier) Send(ctx context.Context, u Update) {
 	if !u.Urgent && quiet(n.cfg.QuietFrom, n.cfg.QuietTo, time.Now()) {
 		n.log("notify", "held (quiet hours): "+u.Text)
 		return
+	}
+	if n.OnSend != nil && !u.Asks {
+		n.OnSend(u.Text)
 	}
 	for _, c := range n.list {
 		if n.cfg.SendTo == "primary" && c.Name() != n.cfg.Primary {

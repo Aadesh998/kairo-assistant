@@ -19,6 +19,8 @@ import (
 	"kairo/internal/agent"
 	"kairo/internal/app"
 	"kairo/internal/approval"
+	"kairo/internal/channels"
+	"kairo/internal/chat"
 	"kairo/internal/mcp"
 	"kairo/internal/store"
 )
@@ -328,4 +330,81 @@ func TestOldTokensAreHidden(t *testing.T) {
 	list, _ := s.Activity(time.Now().Add(-time.Hour), 0, 10)
 	want(t, list[0].Text, "SEC-RET", false)
 	want(t, list[0].Text, "bot<hidden>/getUpdates", true)
+}
+
+func TestPhoneAlerts(t *testing.T) {
+	old := removedCheck
+	removedCheck = 50 * time.Millisecond
+	t.Cleanup(func() { removedCheck = old })
+	f := setup(t)
+	srv := httptest.NewServer(remoteHandler(f.Store, routes(context.Background(), f.App)))
+	defer srv.Close()
+	f.Store.AddDevice("phone", "good")
+	type picture struct {
+		Last      int64
+		Alerts    []store.Alert
+		Approvals []question
+	}
+	listen := func(after string) (func() (picture, error), func()) {
+		req, _ := http.NewRequest("GET", srv.URL+"/api/alerts"+after, nil)
+		req.Header.Set("Authorization", "Bearer good")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dec := json.NewDecoder(resp.Body)
+		return func() (p picture, err error) { err = dec.Decode(&p); return }, func() { resp.Body.Close() }
+	}
+
+	f.Alert("", "", "before pairing")
+	next, hangUp := listen("")
+	first, _ := next()
+	if len(first.Alerts) != 0 || first.Last != 1 {
+		t.Errorf("a new phone must start from now, got %+v", first)
+	}
+	f.Notifier.Send(context.Background(), channels.Update{Text: "Meeting soon", Urgent: true})
+	if p, _ := next(); len(p.Alerts) != 1 || p.Alerts[0].Text != "Meeting soon" {
+		t.Errorf("alert = %+v", p)
+	}
+	hangUp()
+
+	f.Notifier.Send(context.Background(), channels.Update{Text: "asks", Asks: true, Urgent: true})
+	f.Alert("s1", "Chat", "while offline")
+	next, hangUp = listen("?after=2")
+	defer hangUp()
+	if p, _ := next(); len(p.Alerts) != 1 || p.Alerts[0].Session != "s1" || p.Last != 3 {
+		t.Errorf("missed alert = %+v", p)
+	}
+
+	f.Approvals.Card = func(*approval.Request) { f.Events.Publish(chat.Event{Kind: "approvals"}) }
+	go f.Approvals.Ask(context.Background(), approval.Request{Question: "May I?", Session: "s1", Wait: time.Minute})
+	p, _ := next()
+	if len(p.Approvals) != 1 || p.Approvals[0].Question != "May I?" {
+		t.Fatalf("question = %+v", p)
+	}
+	f.Approvals.Resolve(p.Approvals[0].ID, approval.Yes)
+	if p, _ = next(); len(p.Approvals) != 0 {
+		t.Errorf("an answered question must go away, got %+v", p)
+	}
+
+	// Only requests sent from a phone come back as an alert.
+	f.Store.OpenSession("s2", "Two")
+	for _, token := range []string{"", "Bearer good"} {
+		req, _ := http.NewRequest("POST", "/api/sessions/s2/messages", strings.NewReader(`{"text":"hi"}`))
+		req.Header.Set("Authorization", token)
+		before, _ := f.Store.MessagesAfter("s2", 0, 100)
+		routes(context.Background(), f.App).ServeHTTP(httptest.NewRecorder(), req)
+		waitFor(t, func() bool {
+			now, _ := f.Store.MessagesAfter("s2", 0, 100)
+			return len(now) >= len(before)+2 && !f.Agent.Running("s2")
+		})
+	}
+	if p, _ := next(); len(p.Alerts) != 1 || p.Alerts[0].Title != "Two" || !strings.Contains(p.Alerts[0].Text, "claude says") {
+		t.Errorf("reply alert = %+v", p)
+	}
+
+	f.Store.RemoveDevice(1)
+	if p, err := next(); err == nil {
+		t.Errorf("a removed phone still gets %+v", p)
+	}
 }

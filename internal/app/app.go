@@ -66,6 +66,7 @@ func Build(withVoice bool) (*App, error) {
 	}
 	a := &App{Config: cfg, Persona: p, Store: s, Events: &chat.Hub{}}
 	a.Notifier = channels.NewNotifier(cfg, s.Log)
+	a.Notifier.OnSend = func(text string) { a.Alert("", "", text) }
 	a.Learner = learning.New(s, cfg.Learning)
 	a.Approvals = approval.NewBroker(time.Duration(cfg.Notify.ApprovalSeconds) * time.Second)
 	a.Approvals.Send = a.sendApproval
@@ -250,6 +251,15 @@ func (a *App) Announce(text string) {
 	}
 }
 
+// Alert notifies the phone app. An empty title uses the text's first line.
+func (a *App) Alert(session, title, text string) {
+	if err := a.Store.AddAlert(session, title, text); err != nil {
+		a.Store.Log("error", "alert: "+err.Error())
+		return
+	}
+	a.Events.Publish(chat.Event{Kind: "alert"})
+}
+
 func (a *App) sendApproval(r approval.Request) {
 	text := fmt.Sprintf("⚠️ %s needs your OK\n%s", a.Config.Name, r.Question)
 	if r.Reason != "" {
@@ -263,5 +273,6 @@ func (a *App) sendApproval(r approval.Request) {
 			{Label: "⏰ Later", Data: "/later " + r.ID},
 		},
 		Urgent: true,
+		Asks:   true,
 	})
 }

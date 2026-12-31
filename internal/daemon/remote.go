@@ -92,8 +92,30 @@ func remoteHandler(s *store.Store, next http.Handler) http.Handler {
 			http.Error(w, "not paired", http.StatusUnauthorized)
 			return
 		}
-		next.ServeHTTP(w, r)
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		go endWhenRemoved(ctx, cancel, s, token)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+var removedCheck = 10 * time.Second
+
+// endWhenRemoved cuts open streams of a device that is no longer paired.
+func endWhenRemoved(ctx context.Context, cancel context.CancelFunc, s *store.Store, token string) {
+	tick := time.NewTicker(removedCheck)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if !s.DeviceFor(token) {
+				cancel()
+				return
+			}
+		}
+	}
 }
 
 // TailscaleIP is this computer's address in the owner's Tailscale network.
