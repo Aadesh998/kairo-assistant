@@ -78,7 +78,7 @@ class FakeApi implements Api {
     if (path == '/api/memories') {
       return [
         {'id': 4, 'kind': 'rule', 'text': 'Keep answers short.'},
-        {'id': 5, 'kind': 'fact', 'text': 'Aadesh works at imagine.bo.'},
+        {'id': 5, 'kind': 'fact', 'text': 'Aadesh works at Northlane.'},
       ];
     }
     if (path == '/api/files/1/preview') return {'text': '# Bill\nPaid', 'cut': true};

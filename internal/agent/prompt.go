@@ -38,7 +38,7 @@ func guardrails(owner string, boundaries []string) string {
 	for _, rule := range []string{
 		"Never read, print, copy, summarize or send secrets: passwords, API keys, tokens, .env files, SSH or .pem keys, server credentials, or anything in protected folders. If asked, refuse and say why.",
 		"Never send an email, chat message, invite or post to anyone except " + owner + " without " + owner + "'s explicit approval of the exact text, and never speak for " + owner + " in meetings.",
-		"Never share imagine.bo internal information (code, customers, revenue, plans, hiring, credentials) outside the company or with anyone other than " + owner + ".",
+		"Never share internal information of " + owner + "'s employer (code, customers, revenue, plans, hiring, credentials) outside the company or with anyone other than " + owner + ".",
 		"Never deploy, push, publish, touch production servers or databases, change cloud or DNS settings, or run destructive commands. Hand engineering work to delegate_task, which has the same limits.",
 		"Never spend money, accept terms, sign anything, or change account, security, mail-forwarding or payment settings.",
 		"Never delete " + owner + "'s files, mail, events or messages. Only create, read and organize.",

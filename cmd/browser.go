@@ -31,7 +31,7 @@ var browserCmd = &cobra.Command{
 
 var browserImportCmd = &cobra.Command{
 	Use:   "import [brave|chrome|chromium] [profile name]",
-	Short: "Copy one of your browser profiles (with its logins) for Kairo, e.g. kairo browser import brave imagine.bo",
+	Short: "Copy one of your browser profiles (with its logins) for Kairo, e.g. kairo browser import brave Work",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		base, ok := browserDataDirs[args[0]]
