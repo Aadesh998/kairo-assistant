@@ -9,7 +9,7 @@ Do these steps once, in order. Each step ends with a **Check** so you know it wo
 | 3 | API keys | yes |
 | 4 | Your persona | yes |
 | 5 | Google: Gmail + Calendar | recommended |
-| 6 | Telegram on your phone | recommended |
+| 6 | Telegram on your phone | optional |
 | 7 | Space + K hotkey | yes |
 | 8 | Browser for links and meetings | recommended |
 | 9 | Start Kairo and run it automatically | yes |
@@ -57,12 +57,9 @@ kairo init            # creates ~/.kairo with config.yaml, persona.yaml, .env, s
 Open `~/.kairo/.env` and paste your keys after the `=`:
 
 ```
-TYPESAFE_API_KEY=         optional: Jev fast decisions (typesafe.ai)
 GOOGLE_CLIENT_ID=         step 5
 GOOGLE_CLIENT_SECRET=     step 5
 TELEGRAM_BOT_TOKEN=       step 6
-SLACK_BOT_TOKEN=          optional
-SLACK_APP_TOKEN=          optional
 ```
 
 Keep this file private and never commit it.
@@ -122,7 +119,7 @@ guardrails:
 ```
 
 **Check:**
-Once Kairo runs (step 9), ask it in the app or on Telegram: "Who am I, and what are two things you must never do for me?"
+Once Kairo runs (step 9), ask it in the app: "Who am I, and what are two things you must never do for me?"
 
 ---
 
@@ -145,7 +142,7 @@ kairo google login
 ```
 - Chrome opens. Choose your account.
 - Google warns that the app isn't verified. Click **Continue**.
-- Allow Gmail, Calendar and Google Drive (Drive is only used to send you files bigger than 50 MB).
+- Allow Gmail and Calendar.
 
 If you see "Error 400", the OAuth client is probably not a Desktop app or you're not a test user. Or the sign-in opened in Brave, whose Shields block it: paste the printed link into Chrome.
 
@@ -174,7 +171,7 @@ kairo calendar ls      # your next 2 days of events
    ```bash
    kairo channels telegram-setup
    ```
-3. Send **hi** to your new bot. Kairo saves your chat ID and switches Telegram on.
+3. Send **hi** to your new bot. Kairo saves your chat ID. Restart Kairo, then turn on **Use Telegram too** in the app's Settings; until then nothing is sent there.
 
 Only your chat can control Kairo. Don't use the same bot token in any other app, or that app will take Kairo's messages.
 
@@ -277,7 +274,7 @@ systemctl --user restart kairo   # after editing config.yaml, persona.yaml or .e
 | Space + K does nothing | `systemctl status keyd`, check step 7 bindings, `kairo status` |
 | Kairo doesn't hear you | `kairo mic`; lower `voice.silence_level` or set `voice.mic` (`wpctl status` lists inputs) |
 | No voice reply | Check that `piper` runs and `make models` was done; `kairo activity -n 20` |
-| Telegram silent | `kairo channels telegram-setup`, restart Kairo, and make sure no other app uses the token |
+| Telegram silent | Turn on **Use Telegram too** in Settings. If it is on: `kairo channels telegram-setup`, restart Kairo, and make sure no other app uses the token |
 | Google error 400 / not signed in | Step 5 (Desktop app, test user, use Chrome), then `kairo google login` |
 | Mail or Calendar stops after a week | Publish the Google app (step 5a) |
 | Wrong browser opens | Step 8 |

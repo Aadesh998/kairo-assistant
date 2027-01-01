@@ -23,7 +23,7 @@ func handleIncoming(ctx context.Context, a *app.App, in channels.Incoming) {
 		return
 	}
 	reply := func(msg string) {
-		a.Notifier.SendTo(ctx, in.Channel, channels.Update{Text: msg, Urgent: true})
+		a.Notifier.Telegram(ctx, channels.Update{Text: msg, Urgent: true})
 	}
 	arg := func(i int) string {
 		if len(fields) > i {

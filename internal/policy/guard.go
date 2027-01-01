@@ -16,7 +16,6 @@ var corePaths = []string{
 	"~/.docker/config.json",
 	"~/.kairo/.env",
 	"~/.kairo/google-token.json",
-	"~/.kairo/whatsapp.db",
 	"~/.codex/auth.json",
 	"~/.local/state/omarchy/agent-accounts",
 	"~/.config/BraveSoftware",

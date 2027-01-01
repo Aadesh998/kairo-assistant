@@ -61,7 +61,8 @@ func addSessionRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 		if owner == "Your Name" { // the default config
 			owner = ""
 		}
-		out := map[string]any{"name": a.Config.Name, "owner": owner, "sessions": sessions, "approvals": approvals}
+		out := map[string]any{"name": a.Config.Name, "owner": owner, "sessions": sessions, "approvals": approvals,
+			"telegram": a.Notifier.TelegramOn()}
 		if until := a.Agent.ClaudeLimitedUntil(); time.Now().Before(until) {
 			out["claude_limited_until"] = until
 		}

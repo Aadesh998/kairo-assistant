@@ -86,8 +86,8 @@ class _KairoAppState extends State<KairoApp> {
 
   // The id comes from outside the app and ends up in a URL.
   void _openChat(String? id) {
-    if (id == 'today') {
-      attempt(() async => model?.showPage('today'));
+    if (id == 'today' || id == 'activity') {
+      attempt(() async => model?.showPage(id!));
       return;
     }
     if (id != null && RegExp(r'^[\w-]+$').hasMatch(id)) attempt(() async => model?.show(id));

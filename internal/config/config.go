@@ -34,7 +34,6 @@ type Config struct {
 	DefaultDelegate string     `yaml:"default_delegate"`
 	Delegates       []Delegate `yaml:"delegates"`
 	Voice           Voice      `yaml:"voice"`
-	Jev             Jev        `yaml:"jev"`
 	Mail            Mail       `yaml:"mail"`
 	Calendar        Calendar   `yaml:"calendar"`
 	Memory          Memory     `yaml:"memory"`
@@ -84,11 +83,6 @@ type Voice struct {
 	Mic          string   `yaml:"mic"`
 }
 
-type Jev struct {
-	Model     string  `yaml:"model"`
-	Threshold float64 `yaml:"threshold"`
-}
-
 type Mail struct {
 	Enabled bool   `yaml:"enabled"`
 	Address string `yaml:"address"`
@@ -115,8 +109,6 @@ type Memory struct {
 
 type Channels struct {
 	Telegram Telegram `yaml:"telegram"`
-	Slack    Slack    `yaml:"slack"`
-	WhatsApp WhatsApp `yaml:"whatsapp"`
 }
 
 type Telegram struct {
@@ -124,19 +116,7 @@ type Telegram struct {
 	OwnerChatID int64 `yaml:"owner_chat_id"`
 }
 
-type Slack struct {
-	Enabled     bool   `yaml:"enabled"`
-	OwnerUserID string `yaml:"owner_user_id"`
-}
-
-type WhatsApp struct {
-	Enabled     bool   `yaml:"enabled"`
-	OwnerNumber string `yaml:"owner_number"`
-}
-
 type Notify struct {
-	SendTo          string `yaml:"send_to"`
-	Primary         string `yaml:"primary"`
 	VoiceCommands   bool   `yaml:"voice_commands"`
 	QuietFrom       string `yaml:"quiet_from"`
 	QuietTo         string `yaml:"quiet_to"`

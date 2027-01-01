@@ -27,7 +27,7 @@ func oauthConfig(redirect string) (*oauth2.Config, error) {
 		ClientID:     id,
 		ClientSecret: secret,
 		Endpoint:     endpoints.Google,
-		Scopes:       []string{"https://mail.google.com/", "https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/drive.file"},
+		Scopes:       []string{"https://mail.google.com/", "https://www.googleapis.com/auth/calendar.events"},
 		RedirectURL:  redirect,
 	}, nil
 }

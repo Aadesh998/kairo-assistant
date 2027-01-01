@@ -2,12 +2,11 @@ package cmd
 
 import (
 	"fmt"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"kairo/internal/app"
 	"kairo/internal/config"
 	"kairo/internal/daemon"
 	"kairo/internal/persona"
@@ -37,35 +36,25 @@ var statusCmd = &cobra.Command{
 			state = fmt.Sprintf("running (pid %d)", pid)
 		}
 		fmt.Println("daemon: " + state)
-		var channels []string
-		if cfg.Channels.Telegram.Enabled {
-			channels = append(channels, "telegram")
-		}
-		if cfg.Channels.Slack.Enabled {
-			channels = append(channels, "slack")
-		}
-		if cfg.Channels.WhatsApp.Enabled {
-			channels = append(channels, "whatsapp")
+		telegram := "off"
+		if cfg.Channels.Telegram.Enabled && s.Get(app.TelegramKey) == "on" {
+			telegram = "on"
 		}
 		voiceText := "voice: on (Space + K)"
 		if !cfg.Voice.Enabled {
 			voiceText = "voice: off (text only)"
 		}
-		fmt.Printf("%s   channels: %s\n", voiceText, strings.Join(channels, ", "))
+		fmt.Printf("%s   telegram: %s\n", voiceText, telegram)
 
 		mailText := "off"
 		if cfg.Mail.Enabled {
 			mailText = "watching " + cfg.Mail.Address
 		}
-		jevText := "missing TYPESAFE_API_KEY (using fallback)"
-		if os.Getenv("TYPESAFE_API_KEY") != "" {
-			jevText = "ready (" + cfg.Jev.Model + ")"
-		}
 		calendarText := "off"
 		if cfg.Calendar.Enabled {
 			calendarText = "on (" + cfg.Calendar.CalendarID + ")"
 		}
-		fmt.Printf("mail: %s   calendar: %s   jev: %s\n", mailText, calendarText, jevText)
+		fmt.Printf("mail: %s   calendar: %s\n", mailText, calendarText)
 
 		clock := time.Now().Format("15:04")
 		for _, r := range p.Routine {

@@ -10,7 +10,7 @@ func screenTools() []Tool {
 	return []Tool{
 		{
 			Name:        "screenshot",
-			Description: "Take a screenshot of the screen so you can see what the owner sees.",
+			Description: "Take a screenshot to see what is on the owner's screen.",
 			Params:      map[string]any{},
 			Run: func(ctx context.Context, in map[string]any) (Result, error) {
 				ctx, cancel := context.WithTimeout(ctx, 10*time.Second)

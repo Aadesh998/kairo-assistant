@@ -21,10 +21,12 @@ class Model extends ChangeNotifier {
   DateTime? claudeLimitedUntil;
   String? error = 'Connecting…';
 
-  String? page; // today, activity or learned; null for the chats
+  String? page; // today, activity, commands or learned; null for the chats
   bool get today => page == 'today';
   Map<String, dynamic>? activity;
+  Map<String, dynamic>? commands;
   List<dynamic>? learned;
+  bool telegram = false; // also sends to Telegram
   String? _aloud; // the chat whose next reply is read out, as it was asked by voice
   Map<String, dynamic>? day;
 
@@ -46,7 +48,7 @@ class Model extends ChangeNotifier {
               await loadPage();
             case 'status' || 'approvals':
               await refresh();
-              if (today) await loadDay(); // Kairo may have added a task
+              if (today || page == 'activity') await loadPage(); // Kairo may have added a task or job
             case 'today':
               if (today) await loadDay();
             case 'activity':
@@ -85,6 +87,7 @@ class Model extends ChangeNotifier {
     final j = await api.call('GET', '/api/state');
     name = j['name'];
     owner = j['owner'];
+    telegram = j['telegram'] ?? false;
     sessions = [for (final s in j['sessions']) Session(s)];
     approvals = [for (final a in j['approvals']) Approval(a)];
     final until = j['claude_limited_until'];
@@ -107,6 +110,8 @@ class Model extends ChangeNotifier {
         return loadDay();
       case 'activity':
         activity = await api.call('GET', '/api/activity');
+      case 'commands':
+        commands = await api.call('GET', '/api/commands');
       case 'learned':
         learned = await api.call('GET', '/api/memories');
     }
@@ -179,6 +184,11 @@ class Model extends ChangeNotifier {
   Future<void> send(String text, {List<int> files = const [], bool aloud = false}) {
     if (aloud) _aloud = openId;
     return api.call('POST', '/api/sessions/$openId/messages', {'text': text, 'files': files});
+  }
+
+  Future<void> allowTelegram(bool on) async {
+    await api.call('POST', '/api/telegram', {'on': on});
+    await refresh();
   }
 
   Future<void> stop() => api.call('POST', '/api/sessions/$openId/stop');

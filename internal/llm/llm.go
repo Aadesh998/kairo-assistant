@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -29,6 +30,8 @@ type Client struct {
 	Model      string
 	Effort     string
 	CodexModel string
+
+	paid atomic.Int64 // until when Claude would bill extra usage, as Unix time
 }
 
 type Turn struct {
@@ -43,7 +46,7 @@ type Result struct {
 	Session string
 }
 
-// LimitError means the subscription's usage limit is reached.
+// LimitError means what the subscription includes is used up.
 type LimitError struct {
 	Engine string
 	Until  time.Time // zero when the engine did not say
@@ -82,6 +85,9 @@ func (c *Client) Ask(ctx context.Context, system, prompt string) (string, error)
 }
 
 func (c *Client) claude(ctx context.Context, t Turn) (Result, error) {
+	if until := time.Unix(c.paid.Load(), 0); time.Now().Before(until) {
+		return Result{Session: t.Resume}, &LimitError{Engine: Claude, Until: until}
+	}
 	system, err := os.CreateTemp("", "kairo-system-*")
 	if err != nil {
 		return Result{}, err
@@ -117,6 +123,8 @@ func (c *Client) claude(ctx context.Context, t Turn) (Result, error) {
 	var failed error
 	var until time.Time
 	limited := false
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	err = stream(ctx, Claude, args, t.Prompt, func(line []byte) {
 		var e struct {
 			Type      string `json:"type"`
@@ -127,6 +135,7 @@ func (c *Client) claude(ctx context.Context, t Turn) (Result, error) {
 			RateLimit struct {
 				Status   string `json:"status"`
 				ResetsAt int64  `json:"resetsAt"`
+				Paid     bool   `json:"isUsingOverage"`
 			} `json:"rate_limit_info"`
 		}
 		if json.Unmarshal(line, &e) != nil {
@@ -140,6 +149,12 @@ func (c *Client) claude(ctx context.Context, t Turn) (Result, error) {
 			if e.RateLimit.Status == "rejected" {
 				limited = true
 				until = time.Unix(e.RateLimit.ResetsAt, 0)
+			}
+			if e.RateLimit.Paid { // extra usage is billed on top of the subscription
+				limited = true
+				until = time.Unix(e.RateLimit.ResetsAt, 0)
+				c.paid.Store(e.RateLimit.ResetsAt)
+				cancel()
 			}
 		case "assistant":
 			limited = limited || e.Error == "rate_limit"

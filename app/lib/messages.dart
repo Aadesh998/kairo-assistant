@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
@@ -305,7 +307,7 @@ class Files extends StatelessWidget {
       runSpacing: 8,
       children: [
         for (final f in files)
-          if (f.kind == 'image' && f.size < 20 << 20)
+          if (f.kind == 'image' && f.size < 20 << 20 && !f.gone)
             Semantics(
               button: true,
               label: 'Open ${f.name}',
@@ -320,8 +322,9 @@ class Files extends StatelessWidget {
           else
             ActionChip(
               avatar: Icon(fileIcon(f.kind), size: 16),
-              label: Text('${f.name}, ${fileSize(f.size)}', overflow: TextOverflow.ellipsis),
-              onPressed: () => attempt(() => openFile(api, f)),
+              label: Text('${f.name}, ${f.gone ? 'no longer kept' : fileSize(f.size)}', overflow: TextOverflow.ellipsis),
+              tooltip: Platform.isAndroid ? 'Download' : 'Open',
+              onPressed: f.gone ? null : () => attempt(() => openFile(api, f)),
             ),
       ],
     ),

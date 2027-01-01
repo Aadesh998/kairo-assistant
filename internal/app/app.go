@@ -3,9 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -15,8 +13,6 @@ import (
 	"kairo/internal/channels"
 	"kairo/internal/chat"
 	"kairo/internal/config"
-	"kairo/internal/google"
-	"kairo/internal/jev"
 	"kairo/internal/learning"
 	"kairo/internal/llm"
 	"kairo/internal/mail"
@@ -64,6 +60,7 @@ func Build(withVoice bool) (*App, error) {
 	}
 	a := &App{Config: cfg, Persona: p, Store: s, Events: &chat.Hub{}}
 	a.Notifier = channels.NewNotifier(cfg, s.Log)
+	a.Notifier.Allowed = func() bool { return s.Get(TelegramKey) == "on" }
 	a.Notifier.OnSend = func(u channels.Update) {
 		if !u.Rings || !a.PhoneRings() {
 			a.Alert(u.Page, "", u.Text)
@@ -79,8 +76,7 @@ func Build(withVoice bool) (*App, error) {
 	registry := tools.New(tools.Deps{Config: cfg, Store: s, Calendar: a.Calendar, Notify: a.Update, StopJobs: a.StopJobs, Skills: library, SendFile: a.SendFile, Post: func(session, text string) { a.Agent.Post(session, text) }})
 	brain := &llm.Client{Model: cfg.Model, Effort: cfg.Effort, CodexModel: cfg.CodexModel}
 	a.LLM = brain
-	fast := jev.New(cfg.Jev.Model)
-	a.Memory = &memory.Manager{Config: cfg, Store: s, LLM: brain, Jev: fast, Learner: a.Learner}
+	a.Memory = &memory.Manager{Config: cfg, Store: s, LLM: brain, Learner: a.Learner}
 	a.Agent = &agent.Agent{
 		Config:    cfg,
 		Persona:   p,
@@ -98,7 +94,7 @@ func Build(withVoice bool) (*App, error) {
 	a.Mail = &mail.Watcher{
 		Config: cfg.Mail,
 		Store:  s,
-		Triage: &mail.Triage{Store: s, LLM: brain, Jev: fast, Threshold: cfg.Jev.Threshold, Notify: a.mailUpdate, Say: a.sayNow},
+		Triage: &mail.Triage{Store: s, LLM: brain, Notify: a.mailUpdate, Say: a.sayNow},
 	}
 	if withVoice && cfg.Voice.Enabled {
 		a.Voice = voice.NewSession(cfg, a.voiceHandler, s.Log)
@@ -120,50 +116,6 @@ func (a *App) Track(cancel context.CancelFunc) func() {
 		delete(a.jobs, id)
 		a.jobsMu.Unlock()
 		cancel()
-	}
-}
-
-func (a *App) SendFile(ctx context.Context, path, caption string) (string, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", err
-	}
-	if info.IsDir() {
-		return "", fmt.Errorf("%s is a folder, send a file", path)
-	}
-	if a.PhoneTakesFiles() {
-		a.logSent(ctx, path, info.Size(), store.ViaApp)
-		a.Store.Log("notify", "phone app: file "+path)
-		return fmt.Sprintf("sent %s to the Kairo app. It lands in the phone's Downloads, or when the phone is next online. The app does not show the caption", filepath.Base(path)), nil
-	}
-	if info.Size() <= 50<<20 {
-		if err := a.Notifier.SendFile(ctx, path, caption); err != nil {
-			return "", err
-		}
-		a.logSent(ctx, path, info.Size(), "")
-		return fmt.Sprintf("sent %s (%d MB) to the owner's phone", filepath.Base(path), info.Size()>>20), nil
-	}
-	a.Store.Log("tool", fmt.Sprintf("uploading %s (%d MB) to Google Drive", filepath.Base(path), info.Size()>>20))
-	link, err := google.UploadToDrive(ctx, path)
-	if err != nil {
-		return "", err
-	}
-	a.logSent(ctx, path, info.Size(), "")
-	text := fmt.Sprintf("📎 %s (%d MB, too big for Telegram)\nOpen it from your Google Drive: %s", filepath.Base(path), info.Size()>>20, link)
-	if caption != "" {
-		text = caption + "\n" + text
-	}
-	a.Notifier.Send(ctx, channels.Update{Text: text, Urgent: true})
-	return "uploaded to the owner's Google Drive and sent the link: " + link, nil
-}
-
-// logSent puts a file that went to the phone in the transfer log and its chat.
-func (a *App) logSent(ctx context.Context, path string, size int64, via string) {
-	name := filepath.Base(path)
-	a.Store.AddFile(store.File{Session: tools.SessionOf(ctx), Way: store.ToPhone, Name: name, Path: path, Kind: tools.FileKind(name), Size: size, Via: via})
-	a.Events.Publish(chat.Event{Kind: "activity"})
-	if via == store.ViaApp {
-		a.Events.Publish(chat.Event{Kind: "file"})
 	}
 }
 
@@ -260,23 +212,10 @@ func (a *App) Announce(text string) {
 	}
 }
 
-const (
-	phoneRings = "phone_rings_until"
-	phoneFiles = "phone_files_until"
-)
+const phoneRings = "phone_rings_until"
 
-// PhoneListens notes whether the connected phone app wants files sent to it.
-// It counts for a few minutes, so files go to Telegram while the phone is off.
-func (a *App) PhoneListens(files bool) {
-	until := ""
-	if files {
-		until = time.Now().Add(3 * time.Minute).Format(time.RFC3339)
-	}
-	a.Store.Set(phoneFiles, until)
-}
-
-// PhoneTakesFiles reports whether files go to the phone app, not to Telegram.
-func (a *App) PhoneTakesFiles() bool { return a.phoneUntil(phoneFiles) }
+// TelegramKey holds "on" once the owner allows Telegram.
+const TelegramKey = "telegram"
 
 // PhoneHasReminders notes that a phone just got the reminders of the next two days.
 func (a *App) PhoneHasReminders() {
@@ -284,10 +223,8 @@ func (a *App) PhoneHasReminders() {
 }
 
 // PhoneRings reports whether a paired phone rings for timed reminders by itself.
-func (a *App) PhoneRings() bool { return a.phoneUntil(phoneRings) }
-
-func (a *App) phoneUntil(key string) bool {
-	until, err := time.Parse(time.RFC3339, a.Store.Get(key))
+func (a *App) PhoneRings() bool {
+	until, err := time.Parse(time.RFC3339, a.Store.Get(phoneRings))
 	if err != nil || time.Now().After(until) {
 		return false
 	}

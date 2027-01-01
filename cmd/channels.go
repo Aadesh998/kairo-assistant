@@ -16,36 +16,22 @@ import (
 
 var channelsCmd = &cobra.Command{
 	Use:   "channels",
-	Short: "Set up and test Telegram, Slack and WhatsApp",
-}
-
-var channelsListCmd = &cobra.Command{
-	Use:   "ls",
-	Short: "List enabled channels",
-	RunE: func(cmd *cobra.Command, args []string) error {
-		a, err := app.Build(false)
-		if err != nil {
-			return err
-		}
-		defer a.Store.Close()
-		for _, name := range a.Notifier.Names() {
-			fmt.Println(name)
-		}
-		return nil
-	},
+	Short: "Set up and test Telegram",
 }
 
 var channelsTestCmd = &cobra.Command{
 	Use:   "test",
-	Short: "Send a test message to all enabled channels",
+	Short: "Send a test message to Telegram",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		a, err := app.Build(false)
 		if err != nil {
 			return err
 		}
 		defer a.Store.Close()
-		a.Notifier.Send(cmd.Context(), channels.Update{Text: "👋 Test message from " + a.Config.Name, Urgent: true})
-		fmt.Println("sent, check: kairo activity -n 5")
+		if err := a.Notifier.Telegram(cmd.Context(), channels.Update{Text: "👋 Test message from " + a.Config.Name}); err != nil {
+			return err
+		}
+		fmt.Println("sent")
 		return nil
 	},
 }
@@ -71,7 +57,7 @@ var telegramIDCmd = &cobra.Command{
 
 var telegramSetupCmd = &cobra.Command{
 	Use:   "telegram-setup",
-	Short: "Wait for your message to the bot, then save your chat id and turn Telegram on",
+	Short: "Wait for your message to the bot, then save your chat id",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		config.LoadEnv(config.Path(".env"))
 		token := os.Getenv("TELEGRAM_BOT_TOKEN")
@@ -98,20 +84,12 @@ var telegramSetupCmd = &cobra.Command{
 		if err := os.WriteFile(path, []byte(updated), 0o644); err != nil {
 			return err
 		}
-		fmt.Printf("Paired with @%s (chat id %d). Telegram is on. Restart Kairo: systemctl --user restart kairo\n", user, chatID)
+		fmt.Printf("Paired with @%s (chat id %d). Restart Kairo: systemctl --user restart kairo\nThen turn on Telegram in the app's Settings.\n", user, chatID)
 		return nil
 	},
 }
 
-var pairWhatsAppCmd = &cobra.Command{
-	Use:   "pair-whatsapp",
-	Short: "Link Kairo to WhatsApp by scanning a QR code",
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return channels.PairWhatsApp(cmd.Context())
-	},
-}
-
 func init() {
-	channelsCmd.AddCommand(channelsListCmd, channelsTestCmd, telegramIDCmd, telegramSetupCmd, pairWhatsAppCmd)
+	channelsCmd.AddCommand(channelsTestCmd, telegramIDCmd, telegramSetupCmd)
 	rootCmd.AddCommand(channelsCmd)
 }

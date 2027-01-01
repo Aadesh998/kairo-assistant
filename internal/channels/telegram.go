@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 )
 
@@ -44,15 +43,19 @@ func NewTelegram(token string, owner int64) *Telegram {
 	return &Telegram{token: token, owner: owner}
 }
 
-func (t *Telegram) Name() string {
-	return "telegram"
-}
-
 func (t *Telegram) Start(ctx context.Context, on func(Incoming)) error {
 	if t.token == "" || t.owner == 0 {
 		return errors.New("set TELEGRAM_BOT_TOKEN and channels.telegram.owner_chat_id")
 	}
+	// What came in while Telegram was off is skipped, not run hours later.
+	last, err := t.updates(ctx, -1, 0)
+	if err != nil {
+		return err
+	}
 	offset := int64(0)
+	for _, u := range last {
+		offset = u.UpdateID + 1
+	}
 	for ctx.Err() == nil {
 		updates, err := t.updates(ctx, offset, 30)
 		if err != nil {
@@ -60,6 +63,9 @@ func (t *Telegram) Start(ctx context.Context, on func(Incoming)) error {
 		}
 		for _, u := range updates {
 			offset = u.UpdateID + 1
+			if ctx.Err() != nil {
+				return nil // switched off meanwhile
+			}
 			if u.Message != nil && u.Message.Chat.ID == t.owner && u.Message.Text != "" {
 				on(Incoming{Channel: "telegram", Text: u.Message.Text})
 			}
@@ -84,7 +90,7 @@ func (t *Telegram) Send(ctx context.Context, u Update) error {
 	return t.call(ctx, "sendMessage", body, nil)
 }
 
-func (t *Telegram) SendFile(ctx context.Context, path, caption string) error {
+func (t *Telegram) SendFile(ctx context.Context, path, name, caption string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -95,7 +101,7 @@ func (t *Telegram) SendFile(ctx context.Context, path, caption string) error {
 	go func() {
 		form.WriteField("chat_id", strconv.FormatInt(t.owner, 10))
 		form.WriteField("caption", caption)
-		part, err := form.CreateFormFile("document", filepath.Base(path))
+		part, err := form.CreateFormFile("document", name)
 		if err == nil {
 			_, err = io.Copy(part, f)
 		}

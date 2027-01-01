@@ -76,6 +76,10 @@ func fakeEngine(name string) {
 	if answer, err := os.ReadFile(filepath.Join(dir, name+".answer")); err == nil {
 		quoted, _ = json.Marshal(string(answer))
 	}
+	if _, err := os.Stat(filepath.Join(dir, name+".paid")); err == nil {
+		fmt.Printf(`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","isUsingOverage":true,"resetsAt":%d}}`+"\n", time.Now().Add(time.Hour).Unix())
+		time.Sleep(20 * time.Second) // what would be billed
+	}
 	switch {
 	case name == "claude" && limited:
 		fmt.Printf(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":%d}}`+"\n", time.Now().Add(time.Hour).Unix())
@@ -113,7 +117,6 @@ func setup(t *testing.T) fixture {
 	t.Setenv("FAKE", dir)
 	t.Setenv("KAIRO_HOME", home)
 	t.Setenv("ANTHROPIC_API_KEY", "must-not-be-used")
-	t.Setenv("TYPESAFE_API_KEY", "")
 	a, err := app.Build(false)
 	if err != nil {
 		t.Fatal(err)
@@ -190,6 +193,23 @@ func TestClaudeLimitContinuesOnCodexAndBack(t *testing.T) {
 	want(t, f.ask("s1", "fourth request"), "claude says", true)
 	want(t, f.lastRun("claude"), "third request", true)
 	want(t, f.lastRun("claude"), "first request", false)
+}
+
+func TestPaidExtraUsageIsNeverUsed(t *testing.T) {
+	f := setup(t)
+	f.file("claude.paid", "")
+	start := time.Now()
+	want(t, f.ask("s1", "hello there"), "codex says", true)
+	if time.Since(start) > 10*time.Second {
+		t.Error("Claude kept running on paid usage")
+	}
+	runs, _ := os.ReadFile(filepath.Join(f.dir, "claude.log"))
+	if answer, err := f.LLM.Ask(context.Background(), "system", "a background question"); err != nil || !strings.Contains(answer, "codex says") {
+		t.Errorf("ask = %q, %v", answer, err)
+	}
+	if now, _ := os.ReadFile(filepath.Join(f.dir, "claude.log")); len(now) != len(runs) {
+		t.Error("Claude was started again while it would bill")
+	}
 }
 
 func TestBothLimitsAreReported(t *testing.T) {
@@ -604,8 +624,7 @@ func TestFeedback(t *testing.T) {
 func TestFilesAndCommandLog(t *testing.T) {
 	f := setup(t)
 	h := routes(context.Background(), f.App)
-	home := t.TempDir()
-	t.Setenv("HOME", home) // phone files go to its Downloads
+	folder := filepath.Join(os.Getenv("KAIRO_HOME"), "files")
 	// Any file is taken, and none replaces another.
 	for _, text := range []string{"one", "two"} {
 		if code, out := post(t, h, "POST", "/api/files?name=app.apk", text, true); code != 200 || !strings.Contains(out, `"kind":"file"`) {
@@ -613,7 +632,7 @@ func TestFilesAndCommandLog(t *testing.T) {
 		}
 	}
 	for name, text := range map[string]string{"app.apk": "one", "app (1).apk": "two"} {
-		if data, _ := os.ReadFile(filepath.Join(home, "Downloads/Kairo", name)); string(data) != text {
+		if data, _ := os.ReadFile(filepath.Join(folder, name)); string(data) != text {
 			t.Errorf("%s = %q", name, data)
 		}
 	}
@@ -633,7 +652,7 @@ func TestFilesAndCommandLog(t *testing.T) {
 		t.Fatalf("upload = %d %s", code, out)
 	}
 	saved, _ := f.Store.File(file.ID)
-	if filepath.Dir(saved.Path) != filepath.Join(home, "Downloads/Kairo") {
+	if filepath.Dir(saved.Path) != folder {
 		t.Errorf("saved outside the folder: %s", saved.Path)
 	}
 
@@ -667,6 +686,14 @@ func TestFilesAndCommandLog(t *testing.T) {
 	if jobs, _ := f.Store.PendingScheduled(); len(jobs) != 1 || jobs[0].Session != "s1" {
 		t.Errorf("jobs = %+v", jobs)
 	}
+	want(t, log, `"session":"s1","text":"check it"`, true)
+	for _, code := range []int{200, 409} { // the second time it is gone
+		if got, body := post(t, h, "DELETE", "/api/jobs/1", "", true); got != code {
+			t.Errorf("cancel = %d %s", got, body)
+		}
+	}
+	_, log = post(t, h, "GET", "/api/activity", "", true)
+	want(t, log, `"jobs":[]`, true)
 	// The phone cannot turn on the laptop's microphone or speaker.
 	for _, path := range []string{"/api/listen", "/api/speak"} {
 		if code, _ := post(t, h, "POST", path, "{}", true); code != 403 {
@@ -675,75 +702,61 @@ func TestFilesAndCommandLog(t *testing.T) {
 	}
 }
 
-func TestFilesGoToThePhoneApp(t *testing.T) {
+func TestFilesGoToTheApp(t *testing.T) {
 	f := setup(t)
-	srv := httptest.NewServer(remoteHandler(f.Store, routes(context.Background(), f.App)))
-	defer srv.Close()
-	f.Store.AddDevice("phone", "good")
-	local := routes(context.Background(), f.App)
+	h := routes(context.Background(), f.App)
 	f.file("app.apk", "PK")
 	apk := filepath.Join(f.dir, "app.apk")
-	send := func(path string) int {
-		code, _ := post(t, local, "POST", "/api/send", `{"path":"`+path+`"}`, false)
+	send := func(path string, phone bool) int {
+		code, _ := post(t, h, "POST", "/api/send", `{"path":"`+path+`"}`, phone)
 		return code
 	}
-	type line struct {
-		Files []struct {
-			ID   int64
-			Name string
+	if code := send(apk, false); code != 200 {
+		t.Fatalf("send = %d", code)
+	}
+	if send(os.Getenv("HOME")+"/.ssh/id_ed25519", false) != 403 || send(apk, true) != 403 || send(f.dir, false) == 200 {
+		t.Error("sent a protected file, a folder, or a file the phone picked")
+	}
+	if alerts, _ := f.Store.AlertsAfter(0); len(alerts) != 1 || alerts[0].Session != "activity" || alerts[0].Title != "app.apk" {
+		t.Errorf("alerts = %+v", alerts)
+	}
+
+	// The app gets a copy, so the original may go. Only a download counts as one.
+	os.Remove(apk)
+	log := func() string { _, out := post(t, h, "GET", "/api/activity", "", true); return out }
+	for _, step := range []struct {
+		query  string
+		opened bool
+	}{{"?view", false}, {"", true}} {
+		if code, body := post(t, h, "GET", "/api/files/1"+step.query, "", true); code != 200 || body != "PK" {
+			t.Errorf("download = %d %q", code, body)
 		}
-		LastFile int64 `json:"last_file"`
-	}
-	listen := func(query string) (func() line, func()) {
-		req, _ := http.NewRequest("GET", srv.URL+"/api/alerts"+query, nil)
-		req.Header.Set("Authorization", "Bearer good")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		dec := json.NewDecoder(resp.Body)
-		return func() (l line) { dec.Decode(&l); return }, func() { resp.Body.Close() }
+		want(t, log(), `"opened"`, step.opened)
 	}
 
-	// No phone takes files and no channel is on. A Telegram file is only logged.
-	if send(apk) != 502 {
-		t.Error("sent to nobody")
+	// Files go after 30 days, newer ones stay.
+	kept, _ := f.Store.File(1)
+	young := filepath.Join(filepath.Dir(kept.Path), "young")
+	os.WriteFile(young, []byte("x"), 0o600)
+	f.CleanFiles(time.Now().Add(29 * 24 * time.Hour))
+	want(t, log(), `"gone"`, false)
+	old := time.Now().Add(-31 * 24 * time.Hour)
+	os.Chtimes(kept.Path, old, old)
+	f.CleanFiles(time.Now())
+	want(t, log(), `"gone":true`, true)
+	if _, err := os.Stat(young); err != nil {
+		t.Error("a new file was deleted")
 	}
-	f.Store.AddFile(store.File{Way: store.ToPhone, Name: "old", Path: apk})
+	if code, _ := post(t, h, "GET", "/api/files/1", "", true); code != 410 {
+		t.Errorf("a deleted file = %d", code)
+	}
 
-	next, hangUp := listen("?files")
-	if l := next(); len(l.Files) != 0 || l.LastFile != 1 {
-		t.Errorf("first line = %+v", l)
+	// Telegram is off, and cannot be allowed before it is set up.
+	if code, _ := post(t, h, "POST", "/api/telegram", `{"on":true}`, true); code != 409 || f.Notifier.TelegramOn() {
+		t.Errorf("telegram = %d", code)
 	}
-	waitFor(t, f.PhoneTakesFiles)
-	if send(apk) != 200 {
-		t.Error("the app was not used")
-	}
-	got := next()
-	if len(got.Files) != 1 || got.Files[0].Name != "app.apk" || got.LastFile != 2 {
-		t.Fatalf("file = %+v", got)
-	}
-	if code, body := post(t, local, "GET", fmt.Sprintf("/api/files/%d", got.Files[0].ID), "", true); code != 200 || body != "PK" {
-		t.Errorf("download = %d %q", code, body)
-	}
-	if send(os.Getenv("HOME")+"/.ssh/id_ed25519") != 403 {
-		t.Error("a protected file was sent")
-	}
-	if code, _ := post(t, local, "POST", "/api/send", `{"path":"`+apk+`"}`, true); code != 403 {
-		t.Errorf("the phone picked a laptop file: %d", code)
-	}
-	hangUp()
-
-	// A file the phone missed comes when it is back, once.
-	send(apk)
-	next, hangUp = listen("?files=2")
-	if l := next(); len(l.Files) != 1 || l.LastFile != 3 {
-		t.Errorf("missed file = %+v", l)
-	}
-	hangUp()
-	// With the setting off, files go the old way.
-	next, hangUp = listen("")
-	defer hangUp()
-	next()
-	waitFor(t, func() bool { return !f.PhoneTakesFiles() })
+	_, list := post(t, h, "GET", "/api/commands", "", true)
+	want(t, list, `"asks":true,"name":"run_command"`, true)
+	want(t, list, `"asks":false,"name":"read_file"`, true)
+	want(t, list, "the owner", false)
 }

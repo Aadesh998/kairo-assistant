@@ -1,8 +1,10 @@
 import 'dart:io';
 
-import 'package:file_selector/file_selector.dart';
+import 'package:file_selector/file_selector.dart' show openFiles;
 import 'package:material_ui/material_ui.dart';
 
+import 'api.dart';
+import 'device.dart';
 import 'main.dart';
 import 'messages.dart';
 import 'model.dart';
@@ -45,6 +47,7 @@ class ActivityPage extends StatelessWidget {
     if (log == null) return const Center(child: CircularProgressIndicator());
     final colors = Theme.of(context).colorScheme;
     final files = (log['files'] as List).cast<Json>(), commands = (log['commands'] as List).cast<Json>();
+    final jobs = (log['jobs'] as List? ?? []).cast<Json>();
     final live = commands.where((c) => c['status'] == 'running').toList();
     final working = {
       for (final s in model.sessions)
@@ -74,6 +77,32 @@ class ActivityPage extends StatelessWidget {
           ],
         ),
         Section(
+          'Scheduled',
+          note: jobs.isEmpty ? '' : '${jobs.length}',
+          children: [
+            if (jobs.isEmpty) quiet(context, 'Nothing is waiting. Ask in a chat, for example "check my build every 10 minutes".'),
+            for (final j in jobs)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(j['text'], maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.4)),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text('Next run ${_when(j['at'])}, job #${j['id']}', style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
+                        ),
+                        _open(j['session']),
+                        TextButton(onPressed: () => attempt(() => model.api.call('DELETE', '/api/jobs/${j['id']}')), child: const Text('Cancel')),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+        Section(
           'Files',
           note: files.isEmpty ? '' : 'Last ${files.length}',
           actions: [if (Platform.isLinux) TextButton(onPressed: _send, child: const Text('Send to phone'))],
@@ -90,16 +119,29 @@ class ActivityPage extends StatelessWidget {
                   _ways[f['way']],
                   fileSize(f['size']),
                   _when(f['at']),
-                  if (f['opened'] != null) 'arrived on the phone ${_when(f['opened'])}',
+                  if (f['opened'] != null) 'downloaded on the phone ${_when(f['opened'])}',
+                  if (f['gone'] == true) 'no longer kept',
                   if (f['session'] != '') 'in ${_chat(f['session'])}',
                 ].join(', '),
-                trailing: _open(f['session']),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _open(f['session']),
+                    if (f['gone'] != true)
+                      IconButton(
+                        tooltip: '${Platform.isAndroid ? 'Download' : 'Open'} ${f['name']}',
+                        onPressed: () => attempt(() => openFile(model.api, FileInfo(f))),
+                        icon: Icon(Platform.isAndroid ? Icons.download_outlined : Icons.open_in_new, size: 18),
+                      ),
+                  ],
+                ),
               ),
           ],
         ),
         Section(
           'Commands',
           note: commands.isEmpty ? '' : 'Last ${commands.length}',
+          actions: [TextButton(onPressed: () => attempt(() => model.showPage('commands')), child: const Text('See all commands'))],
           children: [
             if (commands.isEmpty) quiet(context, 'Commands Kairo runs on your laptop are listed here with the chat they ran in.'),
             for (final c in commands)
@@ -128,6 +170,62 @@ class ActivityPage extends StatelessWidget {
                       ),
                     ),
                     _open(c['session']),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Everything Kairo can do, and its terminal commands. The list comes from Kairo.
+class CommandsPage extends StatelessWidget {
+  const CommandsPage({super.key, required this.model});
+  final Model model;
+
+  @override
+  Widget build(BuildContext context) {
+    final all = model.commands;
+    if (all == null) return const Center(child: CircularProgressIndicator());
+    final can = (all['can'] as List).cast<Json>(), terminal = (all['terminal'] as List).cast<Json>();
+    final colors = Theme.of(context).colorScheme;
+    String words(String name) => name[0].toUpperCase() + name.substring(1).replaceAll('_', ' ');
+    return PageBody(
+      title: 'Commands',
+      children: [
+        Section(
+          'In a chat',
+          note: '${can.length}',
+          children: [
+            quiet(context, 'Ask in your own words. Kairo picks what it needs and asks before risky steps, unless it has learned that you always say yes.'),
+            for (final c in can)
+              Line(
+                lead: const SizedBox(),
+                title: words(c['name']),
+                detail: c['about'],
+                trailing: c['asks'] == true
+                    ? Padding(
+                        padding: const EdgeInsets.only(left: 12, right: 10),
+                        child: Text('May ask first', style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant)),
+                      )
+                    : null,
+              ),
+          ],
+        ),
+        Section(
+          'In the laptop\'s terminal',
+          note: '${terminal.length}',
+          children: [
+            for (final c in terminal)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SelectableText(c['name'], style: const TextStyle(fontFamily: 'monospace', fontSize: 13.5, height: 1.45)),
+                    Text(c['about'], style: TextStyle(fontSize: 13, height: 1.5, color: colors.onSurfaceVariant)),
                   ],
                 ),
               ),

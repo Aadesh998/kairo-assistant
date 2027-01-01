@@ -1,10 +1,10 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
 	"os"
@@ -17,12 +17,23 @@ import (
 
 	"kairo/internal/app"
 	"kairo/internal/chat"
-	"kairo/internal/config"
 	"kairo/internal/policy"
 	"kairo/internal/store"
 	"kairo/internal/tools"
 	"kairo/internal/voice"
 )
+
+// forOwner turns a description written for the model into one for the owner.
+var forOwner = strings.NewReplacer("the owner says", "you say", "the owner's", "your", "the owner", "you", "The owner gets", "You get")
+
+// Command is one `kairo ...` command, for the list in the apps.
+type Command struct {
+	Name  string `json:"name"`
+	About string `json:"about"`
+}
+
+// Terminal is filled by the cmd package, which knows them.
+var Terminal = []Command{}
 
 const maxUpload = 2 << 30
 
@@ -34,53 +45,30 @@ func fileJSON(f store.File, r *http.Request) map[string]any {
 	if !fromPhone(r) {
 		out["path"] = f.Path // the desktop app opens it in place
 	}
+	if _, err := os.Stat(f.Path); err != nil {
+		out["gone"] = true
+	}
 	if !f.OpenedAt.IsZero() {
 		out["opened"] = f.OpenedAt
 	}
 	return out
 }
 
-// save writes an upload into folder under a free name and returns its path.
-func save(w http.ResponseWriter, r *http.Request, folder, name string) (path string, size int64, ok bool) {
-	f, err := create(folder, name)
-	if err == nil {
-		size, err = io.Copy(f, http.MaxBytesReader(w, r.Body, maxUpload))
-		err = errors.Join(err, f.Close())
-	}
-	if err == nil && size > 0 {
-		return f.Name(), size, true
-	}
-	if f != nil {
-		os.Remove(f.Name())
-	}
+// save keeps an upload and returns its path.
+func save(w http.ResponseWriter, r *http.Request, name string) (path string, size int64, ok bool) {
+	path, size, err := app.KeepFile(name, http.MaxBytesReader(w, r.Body, maxUpload))
 	var big *http.MaxBytesError
 	switch {
 	case errors.As(err, &big):
 		http.Error(w, "This file is too big. The limit is "+strconv.Itoa(maxUpload>>30)+" GB.", http.StatusRequestEntityTooLarge)
-	case err == nil:
+	case err != nil:
+		http.Error(w, "Could not save the file.", http.StatusInternalServerError)
+	case size == 0:
 		http.Error(w, "This file is empty.", http.StatusBadRequest)
 	default:
-		http.Error(w, "Could not save the file.", http.StatusInternalServerError)
+		return path, size, true
 	}
 	return "", 0, false
-}
-
-// create never replaces a file: a second a.pdf becomes a (1).pdf.
-func create(folder, name string) (*os.File, error) {
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		return nil, err
-	}
-	ext := filepath.Ext(name)
-	for i := 0; ; i++ {
-		free := name
-		if i > 0 {
-			free = fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(name, ext), i, ext)
-		}
-		f, err := os.OpenFile(filepath.Join(folder, free), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if !errors.Is(err, os.ErrExist) {
-			return f, err
-		}
-	}
 }
 
 // cleanName keeps a readable name that is safe inside a path and a prompt.
@@ -109,11 +97,11 @@ func addFileRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/files", func(w http.ResponseWriter, r *http.Request) {
 		name := cleanName(r.URL.Query().Get("name"))
 		kind := tools.FileKind(name)
-		way, folder := store.OnLaptop, config.Path("files")
+		way := store.OnLaptop
 		if fromPhone(r) {
-			way, folder = store.FromPhone, config.Expand("~/Downloads/Kairo") // easy to find
+			way = store.FromPhone
 		}
-		path, size, ok := save(w, r, folder, name)
+		path, size, ok := save(w, r, name)
 		if !ok {
 			return
 		}
@@ -141,17 +129,40 @@ func addFileRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 		}
 		data, err := os.Open(f.Path)
 		if err != nil {
-			http.Error(w, "The file is no longer on the laptop.", http.StatusGone)
+			http.Error(w, "Kairo no longer has this file. It deletes files after 30 days.", http.StatusGone)
 			return
 		}
 		defer data.Close()
-		if fromPhone(r) && f.Way != store.FromPhone && f.OpenedAt.IsZero() {
+		if fromPhone(r) && !r.URL.Query().Has("view") && f.Way != store.FromPhone && f.OpenedAt.IsZero() {
 			a.Store.MarkOpened(f.ID)
 			changed()
 		}
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		http.ServeContent(w, r, f.Name, f.At, data)
+	})
+	mux.HandleFunc("POST /api/telegram", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ On bool }
+		if !readJSON(w, r, &in) {
+			return
+		}
+		if in.On && !a.Notifier.HasTelegram() {
+			http.Error(w, "Telegram is not set up. Run on the laptop: kairo channels telegram-setup", http.StatusConflict)
+			return
+		}
+		value := "off"
+		if in.On {
+			value = "on"
+		}
+		a.Store.Set(app.TelegramKey, value)
+		a.Store.Log("telegram", "turned "+value)
+	})
+	mux.HandleFunc("GET /api/commands", func(w http.ResponseWriter, r *http.Request) {
+		can := []any{}
+		for _, t := range a.Agent.Tools.Specs() {
+			can = append(can, map[string]any{"name": t.Name, "about": forOwner.Replace(strings.TrimSpace(strings.SplitAfter(t.Description, ". ")[0])), "asks": policy.Default(t.Name) != policy.Safe})
+		}
+		writeJSON(w, map[string]any{"can": can, "terminal": Terminal})
 	})
 	mux.HandleFunc("GET /api/activity", func(w http.ResponseWriter, r *http.Request) {
 		files, commands := []any{}, []any{}
@@ -167,7 +178,25 @@ func addFileRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 			}
 			commands = append(commands, out)
 		}
-		writeJSON(w, map[string]any{"files": files, "commands": commands})
+		jobs := []any{}
+		waiting, _ := a.Store.PendingScheduled()
+		for _, j := range waiting {
+			text := j.Payload
+			if j.Kind == "join" {
+				text = "Join " + cmp.Or(j.Title, j.Payload)
+			}
+			jobs = append(jobs, map[string]any{"id": j.ID, "at": j.RunAt, "text": text, "session": j.Session})
+		}
+		writeJSON(w, map[string]any{"files": files, "commands": commands, "jobs": jobs})
+	})
+	mux.HandleFunc("DELETE /api/jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err := a.Store.CancelScheduled(id); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		a.Store.Log("schedule", fmt.Sprintf("job #%d cancelled by you", id))
+		a.Events.Publish(chat.Event{Kind: "activity"})
 	})
 
 	// Only the laptop itself may send its files and use its microphone and speaker.

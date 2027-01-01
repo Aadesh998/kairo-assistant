@@ -521,7 +521,7 @@ func stepLabel(name string, input map[string]any) string {
 	return strings.ReplaceAll(name, "_", " ") + "…"
 }
 
-// maxQuestion keeps a whole question inside one Telegram or Slack message.
+// maxQuestion keeps a whole question inside one Telegram message.
 const maxQuestion = 2500
 
 // question shows the owner everything that will run, never cut short.

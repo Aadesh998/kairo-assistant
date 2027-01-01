@@ -172,11 +172,15 @@ func Check(tool string, in map[string]any) (Level, string) {
 			return Never, tool
 		}
 	}
-	level, ok := toolLevels[tool]
-	if !ok {
-		return Ask, tool
+	return Default(tool), tool
+}
+
+// Default is the level of a tool before its arguments are known.
+func Default(tool string) Level {
+	if level, ok := toolLevels[tool]; ok {
+		return level
 	}
-	return level, tool
+	return Ask
 }
 
 func never(command string) bool {

@@ -9,50 +9,91 @@ import (
 	"kairo/internal/config"
 )
 
-type Notifier struct {
-	OnSend func(u Update) // the phone app
+type Incoming struct {
+	Channel string
+	Text    string
+}
 
-	list []Channel
-	cfg  config.Notify
-	log  func(kind, text string)
+type Button struct {
+	Label string
+	Data  string
+}
+
+type Update struct {
+	Text    string
+	Buttons []Button
+	Urgent  bool
+	Asks    bool   // an approval question, which the phone app shows by itself
+	Rings   bool   // a timed reminder, which the phone app rings for by itself
+	Page    string // what the phone app opens: a page or a session, empty for home
+}
+
+// Notifier tells the owner things: in the apps always, on Telegram only while
+// they allow it.
+type Notifier struct {
+	OnSend  func(u Update) // the apps
+	Allowed func() bool    // the owner's Telegram switch
+
+	telegram *Telegram // nil when it is not set up
+	cfg      config.Notify
+	log      func(kind, text string)
 }
 
 func NewNotifier(cfg *config.Config, log func(kind, text string)) *Notifier {
 	n := &Notifier{cfg: cfg.Notify, log: log}
-	c := cfg.Channels
-	if c.Telegram.Enabled {
-		n.list = append(n.list, NewTelegram(os.Getenv("TELEGRAM_BOT_TOKEN"), c.Telegram.OwnerChatID))
-	}
-	if c.Slack.Enabled {
-		n.list = append(n.list, NewSlack(os.Getenv("SLACK_BOT_TOKEN"), os.Getenv("SLACK_APP_TOKEN"), c.Slack.OwnerUserID))
-	}
-	if c.WhatsApp.Enabled {
-		n.list = append(n.list, NewWhatsApp(c.WhatsApp.OwnerNumber))
+	if t := cfg.Channels.Telegram; t.Enabled {
+		n.telegram = NewTelegram(os.Getenv("TELEGRAM_BOT_TOKEN"), t.OwnerChatID)
 	}
 	return n
 }
 
-func (n *Notifier) Names() []string {
-	var names []string
-	for _, c := range n.list {
-		names = append(names, c.Name())
-	}
-	return names
+func (n *Notifier) HasTelegram() bool { return n.telegram != nil }
+
+// TelegramOn is the one check before anything goes to or comes from Telegram.
+func (n *Notifier) TelegramOn() bool {
+	return n.telegram != nil && n.Allowed != nil && n.Allowed()
 }
 
+var switchCheck = 3 * time.Second
+
+// Start reads Telegram messages while the owner allows it.
 func (n *Notifier) Start(ctx context.Context, on func(Incoming)) {
-	for _, c := range n.list {
-		go func(c Channel) {
-			for ctx.Err() == nil {
-				if err := c.Start(ctx, on); err != nil && ctx.Err() == nil {
-					n.log("error", c.Name()+": "+err.Error())
+	if n.telegram == nil {
+		return
+	}
+	go func() {
+		for ctx.Err() == nil {
+			pause := switchCheck
+			if n.TelegramOn() {
+				run, cancel := context.WithCancel(ctx)
+				go n.cancelWhenOff(run, cancel)
+				if err := n.telegram.Start(run, on); err != nil && run.Err() == nil {
+					n.log("error", "telegram: "+err.Error())
+					pause = 15 * time.Second
 				}
-				select {
-				case <-ctx.Done():
-				case <-time.After(15 * time.Second):
-				}
+				cancel()
 			}
-		}(c)
+			select {
+			case <-ctx.Done():
+			case <-time.After(pause):
+			}
+		}
+	}()
+}
+
+func (n *Notifier) cancelWhenOff(ctx context.Context, cancel context.CancelFunc) {
+	tick := time.NewTicker(switchCheck)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if !n.TelegramOn() {
+				cancel()
+				return
+			}
+		}
 	}
 }
 
@@ -64,49 +105,36 @@ func (n *Notifier) Send(ctx context.Context, u Update) {
 	if n.OnSend != nil && !u.Asks {
 		n.OnSend(u)
 	}
-	for _, c := range n.list {
-		if n.cfg.SendTo == "primary" && c.Name() != n.cfg.Primary {
-			continue
-		}
-		n.deliver(ctx, c, u)
-	}
+	n.Telegram(ctx, u)
 }
 
-func (n *Notifier) SendTo(ctx context.Context, name string, u Update) {
-	for _, c := range n.list {
-		if c.Name() == name {
-			n.deliver(ctx, c, u)
-		}
+// Telegram sends to Telegram only, for the answer to a message from there.
+func (n *Notifier) Telegram(ctx context.Context, u Update) error {
+	if !n.TelegramOn() {
+		return errors.New("Telegram is off. Turn it on in the app's Settings")
 	}
-}
-
-func (n *Notifier) SendFile(ctx context.Context, path, caption string) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
-	var last error = errors.New("no channel is enabled")
-	for _, c := range n.list {
-		if n.cfg.SendTo == "primary" && c.Name() != n.cfg.Primary {
-			continue
-		}
-		if err := c.SendFile(ctx, path, caption); err != nil {
-			n.log("error", "send file "+c.Name()+": "+err.Error())
-			last = err
-			continue
-		}
-		n.log("notify", c.Name()+": file "+path)
-		return nil
-	}
-	return last
-}
-
-func (n *Notifier) deliver(ctx context.Context, c Channel, u Update) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if err := c.Send(ctx, u); err != nil {
-		n.log("error", "send "+c.Name()+": "+err.Error())
+	if err := n.telegram.Send(ctx, u); err != nil {
+		n.log("error", "send telegram: "+err.Error())
+		return err
+	}
+	n.log("notify", "telegram: "+firstLine(u.Text))
+	return nil
+}
+
+// TelegramFile also sends a file to Telegram. The app has it either way.
+func (n *Notifier) TelegramFile(ctx context.Context, path, name, caption string) {
+	if !n.TelegramOn() {
 		return
 	}
-	n.log("notify", c.Name()+": "+firstLine(u.Text))
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	if err := n.telegram.SendFile(ctx, path, name, caption); err != nil {
+		n.log("error", "send file telegram: "+err.Error())
+		return
+	}
+	n.log("notify", "telegram: file "+name)
 }
 
 func quiet(from, to string, now time.Time) bool {

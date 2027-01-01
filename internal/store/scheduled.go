@@ -1,6 +1,9 @@
 package store
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 type Scheduled struct {
 	ID      int64
@@ -32,6 +35,18 @@ func (s *Store) PendingScheduled() ([]Scheduled, error) {
 func (s *Store) SetScheduledStatus(id int64, status string) error {
 	_, err := s.db.Exec(`UPDATE scheduled SET status = ? WHERE id = ?`, status, id)
 	return err
+}
+
+// CancelScheduled stops a job that has not started yet.
+func (s *Store) CancelScheduled(id int64) error {
+	res, err := s.db.Exec(`UPDATE scheduled SET status = 'cancelled' WHERE id = ? AND status = 'pending'`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("job #%d is not waiting any more", id)
+	}
+	return nil
 }
 
 func (s *Store) HasJoinFor(link string) bool {

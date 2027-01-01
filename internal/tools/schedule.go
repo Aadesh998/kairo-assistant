@@ -74,7 +74,7 @@ func scheduleTools(s *store.Store, stopJobs func() int) []Tool {
 			Params:      map[string]any{"id": prop("integer", "Job id")},
 			Required:    []string{"id"},
 			Run: func(ctx context.Context, in map[string]any) (Result, error) {
-				return Result{Text: "cancelled"}, s.SetScheduledStatus(num(in, "id"), "cancelled")
+				return Result{Text: "cancelled"}, s.CancelScheduled(num(in, "id"))
 			},
 		},
 	}

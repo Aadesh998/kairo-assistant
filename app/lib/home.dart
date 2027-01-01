@@ -57,6 +57,7 @@ class _HomeState extends State<Home> {
               child: model.page != null
                   ? switch (model.page) {
                       'activity' => ActivityPage(model: model),
+                      'commands' => CommandsPage(model: model),
                       'learned' => LearnedPage(model: model),
                       _ => TodayPage(model: model),
                     }

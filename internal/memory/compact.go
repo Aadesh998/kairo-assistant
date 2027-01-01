@@ -4,9 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-
-	"kairo/internal/jev"
-	"kairo/internal/store"
 )
 
 func (m *Manager) Compact(ctx context.Context) error {
@@ -55,9 +52,8 @@ func (m *Manager) compactFacts(ctx context.Context) error {
 	if len(all) <= m.Config.Memory.MaxFacts {
 		return nil
 	}
-	keep := m.useful(ctx, all)
 	var b strings.Builder
-	for _, f := range keep {
+	for _, f := range all {
 		b.WriteString("- " + f.Text + "\n")
 	}
 	merged, err := m.LLM.Ask(ctx,
@@ -77,30 +73,6 @@ func (m *Manager) compactFacts(ctx context.Context) error {
 	}
 	m.Store.Log("memory", fmt.Sprintf("long-term memory compacted %d -> %d facts", len(all), len(result)))
 	return nil
-}
-
-func (m *Manager) useful(ctx context.Context, list []store.Memory) []store.Memory {
-	if !m.Jev.Ready() {
-		return list
-	}
-	var state strings.Builder
-	questions := map[string]jev.Question{}
-	for _, f := range list {
-		id := fmt.Sprintf("f%d", f.ID)
-		state.WriteString(id + ": " + f.Text + "\n")
-		questions[id] = jev.Noul("Note " + id + " is still useful for a personal assistant and is not trivial")
-	}
-	answers, err := m.Jev.Decide(ctx, state.String(), questions)
-	if err != nil {
-		return list
-	}
-	var keep []store.Memory
-	for _, f := range list {
-		if answers[fmt.Sprintf("f%d", f.ID)].Noul >= 0.3 {
-			keep = append(keep, f)
-		}
-	}
-	return keep
 }
 
 func lines(text string) []string {

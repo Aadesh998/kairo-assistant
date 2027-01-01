@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -23,6 +24,7 @@ var startCmd = &cobra.Command{
 		}
 		if !background {
 			fmt.Println("Kairo is running. Hold Space + K to talk, or press Ctrl+C to stop.")
+			daemon.Terminal = terminal(rootCmd)
 			return daemon.Run(cmd.Context())
 		}
 		os.MkdirAll(config.Path("logs"), 0o700)
@@ -44,6 +46,20 @@ var startCmd = &cobra.Command{
 		fmt.Printf("Kairo started in background (pid %d). Logs: %s\n", child.Process.Pid, config.Path("logs/daemon.log"))
 		return nil
 	},
+}
+
+// terminal lists every command that does something, for the apps.
+func terminal(c *cobra.Command) (list []daemon.Command) {
+	for _, sub := range c.Commands() {
+		if !sub.IsAvailableCommand() || sub.Name() == "completion" {
+			continue
+		}
+		if sub.Runnable() {
+			list = append(list, daemon.Command{Name: strings.TrimSuffix(sub.UseLine(), " [flags]"), About: sub.Short})
+		}
+		list = append(list, terminal(sub)...)
+	}
+	return list
 }
 
 func init() {

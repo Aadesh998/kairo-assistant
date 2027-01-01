@@ -61,7 +61,7 @@ func memoryTools(s *store.Store, notify func(string)) []Tool {
 		},
 		{
 			Name:        "send_update",
-			Description: "Send a message to the owner on their connected channels (Telegram, Slack, WhatsApp).",
+			Description: "Send a message to the owner in the Kairo app.",
 			Params:      map[string]any{"text": prop("string", "Message to send")},
 			Required:    []string{"text"},
 			Run: func(ctx context.Context, in map[string]any) (Result, error) {

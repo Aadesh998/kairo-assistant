@@ -32,10 +32,6 @@ voice:
   silence_level: 0.008
   mic: ""
 
-jev:
-  model: jev-latest
-  threshold: 0.7
-
 # When Kairo drafts your daily work report; empty turns it off. Nothing is sent to others.
 report:
   at: "18:00"
@@ -66,16 +62,8 @@ channels:
   telegram:
     enabled: false
     owner_chat_id: 0
-  slack:
-    enabled: false
-    owner_user_id: ""
-  whatsapp:
-    enabled: false
-    owner_number: ""
 
 notify:
-  send_to: all
-  primary: telegram
   voice_commands: false
   quiet_from: "23:00"
   quiet_to: "07:30"

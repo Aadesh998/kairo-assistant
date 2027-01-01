@@ -65,6 +65,9 @@ func (s *Scheduler) check(ctx context.Context, now time.Time) {
 			go s.runRoutine(ctx, r, late)
 		}
 	}
+	if key := "files#" + now.Format("2006-01-02"); !s.app.Store.RoutineDone(key) && !s.app.Store.RoutineRan(key) {
+		go s.app.CleanFiles(now)
+	}
 	s.reminders(ctx, now)
 	s.habits(ctx, now)
 	s.jobs(ctx, now)

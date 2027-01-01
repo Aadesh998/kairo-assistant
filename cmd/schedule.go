@@ -55,7 +55,7 @@ var scheduleCancelCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return withStore(func(s *store.Store) error { return s.SetScheduledStatus(id, "cancelled") })
+		return withStore(func(s *store.Store) error { return s.CancelScheduled(id) })
 	},
 }
 

@@ -38,10 +38,6 @@ class MainActivity : FlutterActivity() {
                         start()
                         result.success(takeSession(intent))
                     }
-                    "files" -> {
-                        AlertService.running?.reconnect()
-                        result.success(null)
-                    }
                     "stop" -> {
                         AlertService.stop(this@MainActivity)
                         result.success(null)

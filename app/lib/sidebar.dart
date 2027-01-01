@@ -9,12 +9,10 @@ import 'settings.dart';
 const placeNames = {
   'telegram': 'Telegram',
   'routine': 'Daily brief and summary',
-  'schedule': 'Scheduled jobs',
+  'schedule': 'Old scheduled runs',
   'voice': 'Voice',
   'chat': 'Old terminal window',
   'cli': 'Old terminal requests',
-  'slack': 'Slack',
-  'whatsapp': 'WhatsApp',
 };
 
 String titleOf(Session s) => s.title.toLowerCase() == s.id ? placeNames[s.id] ?? s.title : s.title;
@@ -55,7 +53,10 @@ class Sidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final own = model.sessions.where((s) => !placeNames.containsKey(s.id)), other = model.sessions.where((s) => placeNames.containsKey(s.id));
+    // Old chats from before the app stay out of the list, unless one needs the owner.
+    final chats = model.sessions.where(
+      (s) => !placeNames.containsKey(s.id) || s.id == 'routine' || s.id == 'telegram' && model.telegram || s.id == model.openId || s.running || _asking(s),
+    );
     return Material(
       color: colors.surfaceContainerLow,
       child: SafeArea(
@@ -89,6 +90,7 @@ class Sidebar extends StatelessWidget {
             for (final (page, icon, label) in const [
               ('today', Icons.today_outlined, 'Today'),
               ('activity', Icons.swap_vert, 'Activity'),
+              ('commands', Icons.terminal, 'Commands'),
               ('learned', Icons.lightbulb_outline, 'Learned'),
             ])
               _Row(
@@ -113,24 +115,12 @@ class Sidebar extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 12),
                 children: [
-                  if (own.isEmpty)
+                  if (chats.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
                       child: Text('Chats you start appear here.', style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
                     ),
-                  for (final s in own) _session(context, s, colors),
-                  if (other.isNotEmpty)
-                    Theme(
-                      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                      child: ExpansionTile(
-                        title: Text('Other places', style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant)),
-                        tilePadding: const EdgeInsets.symmetric(horizontal: 20),
-                        initiallyExpanded: other.any((s) => s.id == model.openId),
-                        // A folded chat must not hide a question.
-                        subtitle: other.any(_asking) ? Text('Needs you', style: TextStyle(fontSize: 12, color: colors.tertiary)) : null,
-                        children: [for (final s in other) _session(context, s, colors)],
-                      ),
-                    ),
+                  for (final s in chats) _session(context, s, colors),
                 ],
               ),
             ),
@@ -146,8 +136,11 @@ class Sidebar extends StatelessWidget {
                     Expanded(
                       child: Text(model.error == null ? 'Connected' : 'Not connected', style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
                     ),
-                    if (onUnpair != null)
-                      IconButton(tooltip: 'Settings', onPressed: () => showSettings(context, onUnpair!), icon: const Icon(Icons.settings_outlined, size: 18)),
+                    IconButton(
+                      tooltip: 'Settings',
+                      onPressed: () => showSettings(context, model, onUnpair),
+                      icon: const Icon(Icons.settings_outlined, size: 18),
+                    ),
                   ],
                 ),
               ),

@@ -12,24 +12,53 @@ class FakeApi implements Api {
   final sent = <String>[];
   bool asking = true;
   int rating = 0;
+  bool telegram = false;
 
   final day = {
     'calendar_on': true,
     'mail_on': true,
     'events': [
-      {'title': 'Stand-up', 'start': '2027-01-01T04:30:00Z', 'end': '2099-01-01T05:00:00Z', 'all_day': false, 'link': 'https://meet.google.com/x', 'location': ''},
+      {
+        'title': 'Stand-up',
+        'start': '2027-01-01T04:30:00Z',
+        'end': '2099-01-01T05:00:00Z',
+        'all_day': false,
+        'link': 'https://meet.google.com/x',
+        'location': '',
+      },
     ],
     'tasks': [
       {'id': 7, 'title': 'Pay the hosting bill', 'done': false, 'mail': true, 'due': '2027-01-01T12:30:00Z'},
       {'id': 8, 'title': 'Review PR', 'done': true, 'mail': false},
     ],
     'mails': [
-      {'from': 'Asha <a@x.in>', 'subject': 'Contract', 'summary': 'Wants a signature today.', 'importance': 'urgent', 'action': true, 'at': '2027-01-01T04:00:00Z'},
+      {
+        'from': 'Asha <a@x.in>',
+        'subject': 'Contract',
+        'summary': 'Wants a signature today.',
+        'importance': 'urgent',
+        'action': true,
+        'at': '2027-01-01T04:00:00Z',
+      },
       {'from': 'Bank <b@x.in>', 'subject': 'Statement', 'summary': '', 'importance': 'normal', 'action': false, 'at': '2027-01-01T04:00:00Z'},
     ],
     'habits': [
-      {'id': 1, 'title': 'Drink water', 'note': 'One glass.', 'times': ['07:30', '11:00', '15:00', '17:00', '19:00'], 'on': true, 'done': ['07:30']},
-      {'id': 2, 'title': 'Morning skin care', 'note': 'Gentle cleanser, moisturiser, then sunscreen SPF 30 or higher.', 'times': ['07:45'], 'on': true, 'done': []},
+      {
+        'id': 1,
+        'title': 'Drink water',
+        'note': 'One glass.',
+        'times': ['07:30', '11:00', '15:00', '17:00', '19:00'],
+        'on': true,
+        'done': ['07:30'],
+      },
+      {
+        'id': 2,
+        'title': 'Morning skin care',
+        'note': 'Gentle cleanser, moisturiser, then sunscreen SPF 30 or higher.',
+        'times': ['07:45'],
+        'on': true,
+        'done': [],
+      },
     ],
   };
 
@@ -52,11 +81,34 @@ class FakeApi implements Api {
         {'id': 5, 'kind': 'fact', 'text': 'Aadesh works at imagine.bo.'},
       ];
     }
+    if (path == '/api/commands') {
+      return {
+        'can': [
+          {'name': 'run_command', 'about': 'Run a bash command on your Linux machine.', 'asks': true},
+        ],
+        'terminal': [
+          {'name': 'kairo send <file>', 'about': 'Send a file to your phone'},
+        ],
+      };
+    }
     if (path == '/api/activity') {
       return {
         'files': [
           {'id': 1, 'at': '2027-01-01T04:00:00Z', 'session': 's3', 'way': 'from_phone', 'name': 'bill.pdf', 'kind': 'pdf', 'size': 2097152},
-          {'id': 2, 'at': '2027-01-01T04:10:00Z', 'session': 's3', 'way': 'to_phone', 'name': 'report.png', 'kind': 'image', 'size': 40000, 'opened': '2027-01-01T04:12:00Z'},
+          {
+            'id': 2,
+            'at': '2027-01-01T04:10:00Z',
+            'session': 's3',
+            'way': 'to_phone',
+            'name': 'report.png',
+            'kind': 'image',
+            'size': 40000,
+            'opened': '2027-01-01T04:12:00Z',
+            'gone': true,
+          },
+        ],
+        'jobs': [
+          {'id': 10, 'at': '2027-01-01T06:32:30Z', 'session': 's1', 'text': 'Monitor the Claude session.'},
         ],
         'commands': [
           {'at': '2027-01-01T04:20:00Z', 'session': 's3', 'text': 'zip -r files.zip ~/Files', 'status': 'running'},
@@ -80,12 +132,20 @@ class FakeApi implements Api {
     if (method == 'POST') {
       sent.add('$path $body');
       if (path.startsWith('/api/approvals')) asking = false;
+      if (path == '/api/telegram') telegram = (body as Map)['on'];
       return path == '/api/sessions' ? {'id': 's9'} : null;
     }
     if (path.contains('/messages')) {
       return path.endsWith('after=0')
           ? [
-              {'id': 1, 'role': 'user', 'text': 'Sort my files', 'files': [{'id': 1, 'name': 'bill.pdf', 'kind': 'pdf', 'size': 2097152}]},
+              {
+                'id': 1,
+                'role': 'user',
+                'text': 'Sort my files',
+                'files': [
+                  {'id': 1, 'name': 'bill.pdf', 'kind': 'pdf', 'size': 2097152},
+                ],
+              },
               {'id': 2, 'role': 'step', 'text': 'list dir…'},
               {'id': 3, 'role': 'assistant', 'text': '**Done**, see `a.txt`', 'rating': rating},
             ]
@@ -93,8 +153,10 @@ class FakeApi implements Api {
     }
     return {
       'name': 'Kairo',
+      'telegram': telegram,
       'owner': 'Aadesh Kumar',
       'sessions': [
+        for (final id in ['voice', 'routine', 'telegram']) {'id': id, 'title': id, 'engine': 'auto', 'updated': '2026-12-31T10:00:00Z', 'running': false},
         for (var i = 0; i < 10; i++) {'id': 's$i', 'title': 'Session $i', 'engine': 'auto', 'updated': '2026-12-31T10:00:00Z', 'running': i == 3},
       ],
       'approvals': [
@@ -125,7 +187,14 @@ void main() {
       addTearDown(tester.view.reset);
       final api = FakeApi();
       final model = Model(api);
-      await tester.pumpWidget(MaterialApp(theme: kairoTheme(Brightness.light), darkTheme: kairoTheme(Brightness.dark), scaffoldMessengerKey: messenger, home: Home(model: model)));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: kairoTheme(Brightness.light),
+          darkTheme: kairoTheme(Brightness.dark),
+          scaffoldMessengerKey: messenger,
+          home: Home(model: model),
+        ),
+      );
       await tester.pump();
       expect(find.textContaining(', Aadesh'), findsOneWidget);
       expect(find.text('zip -r files.zip ~/Files'), findsOneWidget);
@@ -136,6 +205,9 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 400));
         }
+        expect(find.text('Daily brief and summary'), findsOneWidget);
+        expect(find.text('Voice'), findsNothing);
+        expect(find.text('Telegram'), api.telegram ? findsOneWidget : findsNothing);
         await tester.tap(find.text(title).first);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
@@ -230,6 +302,31 @@ void main() {
       await tester.pump();
       expect(find.textContaining('Phone to laptop, 2.0 MB'), findsOneWidget);
       expect(find.textContaining('in Session 1', findRichText: true), findsOneWidget);
+      expect(find.textContaining('no longer kept', findRichText: true), findsOneWidget);
+      expect(find.byTooltip('Open bill.pdf'), findsOneWidget);
+      expect(find.byTooltip('Open report.png'), findsNothing);
+      api.sent.clear();
+      await press(find.text('Cancel'));
+      expect(api.sent, ['DELETE /api/jobs/10 null']);
+      await press(find.text('See all commands'));
+      expect(find.text('Run command'), findsOneWidget);
+      expect(find.text('kairo send <file>'), findsOneWidget);
+      if (name == 'phone') await press(find.byTooltip('Chats'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await press(find.byTooltip('Settings'));
+      await tester.pump(const Duration(milliseconds: 400));
+      api.sent.clear();
+      expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
+      await press(find.byType(SwitchListTile));
+      expect(api.sent, ['/api/telegram {on: true}']);
+      expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
+      await press(find.text('Done'));
+      await tester.pump(const Duration(milliseconds: 400));
+      if (name == 'phone') {
+        await tester.tapAt(const Offset(360, 400)); // closes the menu
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
       await openChat('Learned');
       await tester.pump();
       api.sent.clear();

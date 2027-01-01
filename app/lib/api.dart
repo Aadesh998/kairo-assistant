@@ -32,11 +32,12 @@ class Message {
 }
 
 class FileInfo {
-  FileInfo(Map<String, dynamic> j) : id = j['id'], name = j['name'], kind = j['kind'], size = j['size'], path = j['path'];
+  FileInfo(Map<String, dynamic> j) : id = j['id'], name = j['name'], kind = j['kind'], size = j['size'], path = j['path'], gone = j['gone'] ?? false;
 
   final int id, size;
   final String name, kind; // kind: image, pdf, audio or file
   final String? path; // only on the laptop itself
+  final bool gone; // deleted on the laptop, after 30 days
 }
 
 class Approval {
@@ -104,7 +105,7 @@ class Api {
 
   Future<Uint8List> bytes(int file) async {
     final out = BytesBuilder(copy: false);
-    await (await _open('GET', '/api/files/$file')).forEach(out.add);
+    await (await _open('GET', '/api/files/$file?view')).forEach(out.add);
     return out.takeBytes();
   }
 

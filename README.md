@@ -39,13 +39,12 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
 | **Meetings** | Syncs Google Calendar. Two minutes before a meeting with a Meet, Zoom or Teams link it shows a "Shall I join?" card, then opens it with mic and camera off. It can also join at a set time ("join the meet at 3"). |
 | **Gmail** | Watches your inbox over IMAP and rates each new mail as urgent, important, normal or ignore. Important mail gets a notification, and mail that needs action becomes a task with a due time. |
 | **Reminders and tasks** | "Remind me at 5 to send the invoice". Reminders survive restarts. You get a morning brief and an evening summary. |
-| **Notifications** | The orb pops up with the message, Kairo says it, and it's also sent to the phone app, Telegram, Slack or WhatsApp. Quiet hours are respected. |
+| **Notifications** | The orb pops up with the message, Kairo says it, and it's also sent to the phone app, and to Telegram if you turn that on. Quiet hours are respected. |
 | **Delegation** | Kairo never writes code itself. Coding tasks go to Claude Code (or Codex) in the background, and you get the result when it finishes. |
 | **Phone control** | Message Kairo on Telegram. Your PC does the work and the reply comes back to your phone, with approval buttons. |
-| **Send files** | "Send me the latest APK": any file, of any size, is saved to Downloads by the phone app. If the app is offline or its setting is off, files go to Telegram or Slack instead, with a Google Drive link above 50 MB. Protected files are never sent. |
+| **Send files** | "Send me the latest APK": any file, of any size, shows up in the phone app and is downloaded when you tap it. Protected files are never sent. |
 | **Desktop and phone apps** | The same sessions, history and live progress on both, with approvals, stop, and a Claude / Codex switch. See [Desktop and phone apps](#desktop-and-phone-apps). |
 | **Memory and learning** | Remembers facts about you and learns from your approvals, corrections and 👍/👎. After enough approvals it stops asking for routine actions. |
-| **Fast decisions** | Uses Jev (TypeSafe AI) for quick typed decisions, such as whether a mail is important or a sentence is a fact to remember, and falls back to Claude without it. |
 | **Approvals** | When an action needs your OK, Kairo never asks out loud. A card with **Yes / No / Later** buttons appears under the orb (with a chime) and on your phone. Click or tap one. |
 | **Interrupt** | Click **■ Stop** on the orb's pill, press SUPER + SHIFT + J, send `/stop` on Telegram, or right-click the orb. |
 | **Guardrails** | Secrets, production keys, deploys and destructive commands are blocked in code. Nothing is sent to other people without your approval. |
@@ -58,7 +57,7 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
  Space + K ─▶ keyd (F13) ─▶ Hyprland ─▶ kairo listen ─▶ running Kairo daemon
                                                             │
   voice ─▶ mic ─▶ speech-to-text ──────────────────────────▶│
-  Telegram / Slack / WhatsApp ─────────────────────────────▶│
+  Telegram (off by default) ───────────────────────────────▶│
   Google Calendar (every 5 min) · Gmail (IMAP IDLE) ───────▶│        ┌──────────────────────────────┐
   routine · reminders · scheduled jobs (every 20 s) ───────▶│───────▶│ Agent (Claude)               │
                                                             │        │  persona + memory + skills   │
@@ -67,7 +66,7 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
                                                             │        └──────────────┬───────────────┘
                                                             │                       │
      orb + pill on screen ◀── voice reply ◀─────────────────┤◀──────────── result / update
-     phone message ◀── notifier (Telegram, Slack, WhatsApp) ┘
+     phone message ◀── notifier (phone app, Telegram) ──────┘
      Claude Code / Codex ◀── delegate_task (background, with rules)
 ```
 
@@ -75,11 +74,10 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
 |---|---|
 | Brain | Claude Code, and Codex when Claude's limit is reached, both on your own subscription. Kairo's tools reach them over MCP; their built-in tools are off |
 | Desktop and phone apps | Flutter (one codebase in `app/`), over a local socket or Tailscale |
-| Fast decisions | Jev, TypeSafe AI's System One model |
 | Voice | whisper.cpp and Piper on the laptop, Android's own speech on the phone |
 | Orb window | Ebiten (transparent, draggable) |
 | Storage | SQLite (pure Go) in `~/.kairo/kairo.db` |
-| Channels | Telegram Bot API, Slack Socket Mode, WhatsApp (whatsmeow) |
+| Channels | Kairo app over Tailscale, Telegram Bot API (optional) |
 | Google | OAuth 2.0: Gmail over IMAP, Calendar API |
 | Browser | Your own Brave or Chrome profile, or a Kairo-controlled browser (go-rod) |
 | CLI | Cobra |
@@ -100,9 +98,7 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
   | Key | Required? | Where to get it |
   |---|---|---|
   | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | For Gmail and Calendar | Google Cloud Console (see SETUP.md) |
-  | `TELEGRAM_BOT_TOKEN` | For phone control | @BotFather in Telegram |
-  | `TYPESAFE_API_KEY` | Optional (Jev) | typesafe.ai (early access) |
-  | `SLACK_BOT_TOKEN` / `SLACK_APP_TOKEN` | Optional | api.slack.com/apps |
+  | `TELEGRAM_BOT_TOKEN` | Optional, to also use Telegram | @BotFather in Telegram |
 - Optional: the ECC repository (Everything Claude Code) cloned to `~/Documents/research/ECC` for the extra skills
 - **Claude Code** (`claude`), signed in with your Claude plan: Kairo's brain
 - Optional: **Codex** (`codex login` with your ChatGPT plan): takes over when Claude's limit is reached
@@ -153,12 +149,11 @@ Everything lives in `~/.kairo/` (change the location with `KAIRO_HOME`).
 | `remote` | `enabled`, `port`: lets the phone app connect over Tailscale |
 | `delegates` | Worker agents and their command lines (`{task}` is replaced by the instructions). `default_delegate` picks one. |
 | `voice` | `whisper_model`, `piper_model`, `language`, `idle_seconds` (sleep after silence), `silence_level` (mic sensitivity), `mic` (which input device), `sleep_phrases` |
-| `jev` | `model`, `threshold` |
 | `mail` | `enabled`, `address`, `server`, `mailbox` |
 | `calendar` | `enabled`, `remind_minutes`, `join_meetings`, `ask_before_join`, `ask_minutes_before`, `if_no_answer` (`join_muted` / `notify_only` / `skip`) |
 | `report` | `at` (empty turns the daily report off), `days` |
 | `memory` | `compact_at` (nightly), `max_facts`, `max_thread_length` |
-| `channels` | `telegram` (`enabled`, `owner_chat_id`), `slack`, `whatsapp` |
+| `channels` | `telegram` (`enabled`, `owner_chat_id`); nothing is sent until you also turn it on in the app |
 | `notify` | `send_to` (`all` / `primary`), `primary`, `quiet_from` / `quiet_to`, `approval_seconds` |
 | `browser` | `mode: existing` (your own profile, you click Join) or `kairo` (Kairo's own browser clicks Join). Also `bin` (`brave` / `google-chrome-stable`), `profile_directory` (e.g. `Profile 3`) and `profile_dir` for kairo mode |
 | `skills` | `paths` (folders with `SKILL.md` skills), `allow` (which ones Kairo may use) |
@@ -178,7 +173,7 @@ After any change, run `systemctl --user restart kairo`.
 3. If your request makes Kairo do something (open an app, run a command, delegate a job...), it says what it did in one sentence and goes back to sleep, so the mic is released right away. After a plain question it keeps listening for a follow-up.
 4. To stop running work, click **■ Stop** on the pill (shown while it says WORKING), press SUPER + SHIFT + J, or right-click the orb. Say "go to sleep", stay quiet for 60 s, or right-click the orb to end the session.
 
-Kairo never asks you questions by voice. Anything that needs your OK appears as a card under the orb with **Yes / No / Later** buttons, and the same buttons arrive on Telegram. Answer from whichever is closer. If you don't answer, the request times out after `notify.approval_seconds`.
+Kairo never asks you questions by voice. Anything that needs your OK appears as a card under the orb with **Yes / No / Later** buttons, and the phone app asks too. Answer from whichever is closer. If you don't answer, the request times out after `notify.approval_seconds`.
 
 > **Bluetooth headphones:** opening a Bluetooth mic switches the headset from music mode (A2DP) to call mode (HFP), which pauses YouTube and lowers audio quality. Kairo keeps the mic closed while it works, but each Space + K still opens it briefly. To avoid that completely, set `voice.mic` to your laptop's built-in mic (see `wpctl status`).
 
@@ -216,23 +211,29 @@ To connect the phone:
 - The phone keeps the next two days of health, task and meeting reminders and rings by itself, so they arrive while the computer is off.
 
 **In a chat** (desktop and phone):
-- **+** attaches any file, up to 2 GB each. Claude sees an image, reads a PDF or text file, or gets a transcript of audio. Files from the phone are saved in `~/Downloads/Kairo` on the laptop; files attached on the laptop are copied to `~/.kairo/files`.
+- **+** attaches any file, up to 2 GB each. Claude sees an image, reads a PDF or text file, or gets a transcript of audio. They are kept in `~/.kairo/files` on the laptop.
 - **Mic** turns your speech into text in the message box, so you can fix it before sending. The reply is then read out loud. Claude Code's own `/voice` cannot be used here: it only works inside its terminal.
 - **👍 / 👎** teach Kairo how you want it to work. A 👎 becomes one preference; a 👍 only when it shows a clear one. The newest 20 go with every request, on Claude and Codex. Tap again to undo. Praise never gives permission: only Allow and Deny do that. "You should have asked me first" makes Kairo ask again.
 - The pencil next to a chat's name renames it.
 
-**Learned** lists everything Kairo learned, to change or forget. **Activity** shows which chats are working now, every file between phone and laptop, and every command with its chat and result. Something scheduled from a chat runs in that chat.
+**Learned** lists everything Kairo learned, to change or forget. **Activity** shows which chats are working now, every scheduled job with its next run and a Cancel button, every file between phone and laptop, and every command with its chat and result. Something scheduled from a chat runs in that chat.
 
-**Files from the laptop** arrive in the phone app by themselves and are saved to Downloads; tap the notification to open or install them. Ask Kairo in a chat, press **Send to phone** on the desktop Activity page, or run `kairo send <file>`. To get them in Telegram instead, turn off **Receive files here** in the phone app's Settings (the gear at the bottom of the menu).
+**Files from the laptop** appear in the phone app, in their chat and on the Activity page. Nothing is downloaded until you tap a file; then it is saved to the phone's Downloads. Ask Kairo in a chat, press **Send to phone** on the desktop Activity page, or run `kairo send <file>`.
 
-The phone app notifies you even when it's closed: questions that need your OK, replies to requests you sent from the phone, and everything Kairo sends to Telegram. Tap one to open its chat. Allow notifications and "always run in background" when Android asks. The phone listens to your computer directly over Tailscale, without Google's push service, so Android keeps a small "Connected for alerts and files" entry. Alerts missed while the phone was offline arrive when it reconnects (the latest 20, up to a week old).
+**Clean-up:** once a day Kairo deletes everything in `~/.kairo/files` that is older than 30 days. The Activity page still lists those files, as "no longer kept". Files you downloaded to the phone stay.
+
+**Telegram** is off: Kairo neither sends to it nor reads from it. To use it as well, turn on **Use Telegram too** in Settings (the gear at the bottom of the menu). Files over 50 MB only go to the app.
+
+**Commands** in the menu lists everything Kairo can do and every terminal command.
+
+The phone app notifies you even when it's closed: questions that need your OK, replies to requests you sent from the phone, and everything else Kairo tells you. Tap one to open its chat. Allow notifications and "always run in background" when Android asks. The phone listens to your computer directly over Tailscale, without Google's push service, so Android keeps a small "Connected for alerts" entry. Alerts missed while the phone was offline arrive when it reconnects (the latest 20, up to a week old).
 
 Kairo listens on its Tailscale address only, and only paired devices get in. For a lost phone: `kairo pair ls`, then `kairo pair remove <id>`.
 
 ### Claude and Codex
 A session on **Auto** uses Claude. When Claude's usage limit is reached, the same request continues on Codex with the conversation so far, and Claude takes over again after the reset. You can also fix a session to one of them in the app.
 
-`ANTHROPIC_API_KEY` and `OPENAI_API_KEY` are ignored, so nothing is billed per token. This is for your own use: a subscription must not serve other people.
+`ANTHROPIC_API_KEY` and `OPENAI_API_KEY` are ignored, so nothing is billed per token. If your Claude account has paid extra usage turned on, Kairo stops Claude as soon as it reports extra usage and continues on Codex. Coding workers (`delegates`) are not watched this way: to be fully safe, turn extra usage off in your Claude account. This is for your own use: a subscription must not serve other people.
 
 ### Things Kairo does on its own
 | When | What |
@@ -261,7 +262,7 @@ kairo activity -t -f    # everything it did today, live
 | `kairo init` | Create `~/.kairo` with config, persona, .env, chime and orb frames |
 | `kairo start [-d]` | Run Kairo in the foreground (`-d` = background) |
 | `kairo stop` | Stop Kairo |
-| `kairo status` | Show state, channels, mail/calendar/Jev, next routine |
+| `kairo status` | Show state, channels, mail/calendar, next routine |
 | `kairo listen` | Wake Kairo, or open the desktop app when voice is off (this is what Space + K runs) |
 | `kairo sleep` / `kairo cancel` | Stop everything now: current task, meeting joins, orb |
 | `kairo mic` | Test the microphone: speak and see what was heard |
@@ -275,7 +276,7 @@ kairo activity -t -f    # everything it did today, live
 | `kairo mail check [n]` / `ls` | Rate your latest mail / list mail Kairo has seen |
 | `kairo calendar ls [-d days]` | Sync and list upcoming events |
 | `kairo channels telegram-setup` | Pair your Telegram chat |
-| `kairo channels ls` / `test` / `telegram-id` / `pair-whatsapp` | Manage channels |
+| `kairo channels test` / `telegram-id` | Test Telegram / show your chat id |
 | `kairo memory ls` / `add` / `forget <id>` / `compact` | What Kairo remembers |
 | `kairo learn stats` / `reset <action>` | What Kairo learned from your feedback |
 | `kairo browser import <brave\|chrome> <profile>` | Copy a browser profile for `mode: kairo` |
@@ -356,8 +357,7 @@ Skills are `SKILL.md` playbooks, the same format as Claude Code and ECC.
 | Kairo's spoken replies | Nowhere | When Kairo speaks |
 | Your request text, tool results, screenshots you ask about | Anthropic (Claude) | Every request |
 | The same, with the recent conversation | OpenAI (Codex) | When Claude's limit is reached, or the session is set to Codex |
-| Short text snippets (your messages, mail summaries) | TypeSafe (Jev) | Only if `TYPESAFE_API_KEY` is set |
-| Telegram / Slack / WhatsApp messages | Those services | When you use them |
+| Telegram messages and files | Telegram | Only while it is turned on |
 | Gmail and Calendar | Google | Read over your own OAuth sign-in |
 
 Everything else stays local in `~/.kairo/`.
@@ -378,14 +378,13 @@ kairo/
 │   ├── agent/                  agent loop (agent.go) and system prompt + guardrails (prompt.go)
 │   ├── llm/                    runs Claude Code and Codex
 │   ├── mcp/                    gives them Kairo's tools
-│   ├── jev/                    Jev client (fast typed decisions)
 │   ├── tools/                  everything Kairo can do: apps, windows, keyboard, screen, browser,
 │   │                           tasks, schedule, calendar, mail, memory, skills, delegate
 │   ├── policy/                 safe / ask / never rules and protected paths
 │   ├── approval/               asks you with an orb card, phone or terminal
 │   ├── voice/                  mic, session (Space + K, announce, interrupt), whisper / Piper
 │   ├── orb/                    orb renderer, frames and window
-│   ├── channels/               Telegram, Slack, WhatsApp and the notifier
+│   ├── channels/               Telegram and the notifier
 │   ├── scheduler/              routine, reminders, calendar, meetings, scheduled jobs
 │   ├── mail/                   IMAP watcher and mail triage
 │   ├── calendar/               Google Calendar sync
@@ -411,11 +410,10 @@ kairo/
 | Space + K does nothing | `systemctl status keyd`, check the F13 lines in `~/.config/hypr/bindings.lua`, and run `kairo status` |
 | Orb opens but Kairo doesn't hear you | `kairo mic`; lower `voice.silence_level` or set `voice.mic` (see `wpctl status`) |
 | No voice reply | Check that `piper` runs and the models exist (`make models`); run `kairo activity -n 20` for errors |
-| Telegram doesn't answer | `kairo channels telegram-setup`, then restart. Make sure no other app uses the same bot token. |
+| Telegram doesn't answer | Turn on **Use Telegram too** in Settings. If it is on: `kairo channels telegram-setup`, then restart. Make sure no other app uses the same bot token. |
 | `not signed in to Google` | `kairo google login` |
 | Google sign-in shows error 400 | Use Chrome, not Brave (Shields break it); the OAuth client must be a **Desktop app** and you must be a test user |
 | Mail or Calendar stops after 7 days | Publish your Google OAuth app ("In production") |
-| Big files fail with "insufficient" / 403 | `kairo google login` again so Kairo may upload to Google Drive |
 | `claude` or `codex` is not signed in | Run `claude` and use `/login`, or run `codex login` |
 | No notifications on the phone | Allow them for Kairo in Android's settings, set its battery use to unrestricted, and open the app once |
 | The phone app can't connect | Check Tailscale on both devices, `remote.enabled`, and `kairo activity -n 20` |
