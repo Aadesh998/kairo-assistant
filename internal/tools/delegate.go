@@ -45,7 +45,7 @@ func delegateTools(cfg *config.Config, s *store.Store, notify func(string), post
 				os.MkdirAll(config.Path("delegations"), 0o700)
 				s.Log("delegate", fmt.Sprintf("%s started %s in %s: %s", d.Name, id, dir, firstLine(str(in, "task"))))
 				session := SessionOf(ctx)
-				command := s.AddCommand(session, d.Name+" in "+dir+": "+firstLine(str(in, "task")), "running")
+				command := s.AddCommand(session, "Work given to "+d.Name, d.Name+" in "+dir+": "+firstLine(str(in, "task")), "running")
 				go func() {
 					text, status := runDelegate(d, str(in, "task"), dir, logPath, s, notify)
 					s.EndCommand(command, status)

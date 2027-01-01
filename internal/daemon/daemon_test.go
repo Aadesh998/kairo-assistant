@@ -21,6 +21,7 @@ import (
 	"kairo/internal/approval"
 	"kairo/internal/channels"
 	"kairo/internal/chat"
+	"kairo/internal/mail"
 	"kairo/internal/mcp"
 	"kairo/internal/policy"
 	"kairo/internal/store"
@@ -778,7 +779,7 @@ func TestFilesAndCommandLog(t *testing.T) {
 	if jobs, _ := f.Store.PendingScheduled(); len(jobs) != 1 || jobs[0].Session != "s1" {
 		t.Errorf("jobs = %+v", jobs)
 	}
-	want(t, log, `"session":"s1","text":"check it","title":"Watch the build"`, true)
+	want(t, log, `"session":"s1","status":"pending","text":"check it","title":"Watch the build"`, true)
 	for _, code := range []int{200, 409} { // the second time it is gone
 		if got, body := post(t, h, "DELETE", "/api/jobs/1", "", true); got != code {
 			t.Errorf("cancel = %d %s", got, body)
@@ -851,4 +852,101 @@ func TestFilesGoToTheApp(t *testing.T) {
 	want(t, list, `"asks":true,"name":"run_command"`, true)
 	want(t, list, `"asks":false,"name":"read_file"`, true)
 	want(t, list, "the owner", false)
+}
+
+func TestJobAsksOnceAndEnds(t *testing.T) {
+	f := setup(t)
+	asked := []approval.Request{}
+	answer := approval.Yes
+	f.Approvals.Send = func(r approval.Request) {
+		asked = append(asked, r)
+		go f.Approvals.Resolve(r.ID, answer)
+	}
+	check := func(job *tools.Job, calls string) (string, string) {
+		f.file("claude.calls", calls)
+		f.Agent.Handle(context.Background(), agent.Input{Text: "check", Origin: "schedule", Session: "j1", Autonomous: true, Job: job})
+		return job.Outcome()
+	}
+	shell := func(command string) string {
+		in, _ := json.Marshal(map[string]any{"name": "run_command", "arguments": map[string]any{"command": command, "why": "Looks at the log."}})
+		return string(in)
+	}
+	alerts := func() int { list, _ := f.Store.AlertsAfter(0); return len(list) }
+
+	first := tools.NewJob(1, 10*time.Minute, nil)
+	if state, _ := check(first, shell(`x=$(ls | head -1); date -u | uniq`)); state != tools.JobAgain || len(asked) != 1 {
+		t.Fatalf("state = %s, asked %d times", state, len(asked))
+	}
+	want(t, asked[0].Reason, "use uniq or only read", true)
+	next := tools.NewJob(1, 10*time.Minute, first.Allowed())
+	check(next, shell(`y=1; ls | uniq`)+"\n"+shell(`z=2; ls | wc -l`))
+	if len(asked) != 1 {
+		t.Errorf("asked again for the same programs: %+v", asked[1:])
+	}
+	if alerts() != 0 {
+		t.Error("an unfinished check must be quiet")
+	}
+	for i, command := range []string{`ls | sort`, `ls | uniq > out`, `echo my password | uniq`} {
+		check(tools.NewJob(1, 10*time.Minute, first.Allowed()), shell(command))
+		if len(asked) != i+2 {
+			t.Errorf("%q ran without asking", command)
+		}
+	}
+	check(tools.NewJob(2, 0, nil), shell(`y=1; ls | uniq`))
+	if len(asked) != 5 {
+		t.Error("a yes must not reach another job")
+	}
+	before := alerts()
+	if state, _ := check(tools.NewJob(1, 10*time.Minute, nil), `{"name":"finish_job","arguments":{"result":"done"}}`); state != tools.JobDone || alerts() != before+1 {
+		t.Errorf("state = %s, alerts %d, want one more than %d", state, alerts(), before)
+	}
+	if state, why := check(tools.NewJob(1, 10*time.Minute, nil), `{"name":"finish_job","arguments":{"result":"failed","reason":"The build broke."}}`); state != tools.JobFailed || why != "The build broke." {
+		t.Errorf("state = %s, %s", state, why)
+	}
+	answer = approval.No
+	if state, why := check(tools.NewJob(1, 10*time.Minute, nil), shell(`y=1; ls | uniq`)); state != tools.JobFailed || why == "" {
+		t.Errorf("state = %s after a no", state)
+	}
+	f.file("claude.limit", "")
+	f.file("codex.limit", "")
+	if state, _ := check(tools.NewJob(1, 10*time.Minute, nil), ""); state != tools.JobFailed {
+		t.Errorf("state = %s without an engine", state)
+	}
+}
+
+func TestMailIsNotLostAtTheLimit(t *testing.T) {
+	f := setup(t)
+	f.file("claude.limit", "")
+	f.file("codex.limit", "")
+	mail := mail.Email{UID: 1, From: "Boss <b@x.y>", Subject: "Today", Date: time.Now()}
+	if err := f.Mail.Triage.Handle(context.Background(), "INBOX", mail); err == nil {
+		t.Error("an unrated mail must be tried again")
+	}
+	if list, _ := f.Store.RecentMails(5); len(list) != 0 {
+		t.Errorf("mails = %+v", list)
+	}
+	os.Remove(filepath.Join(f.dir, "claude.limit"))
+	f.file("claude.answer", `{"importance":"important","needs_action":false,"summary":"Read it."}`)
+	if err := f.Mail.Triage.Handle(context.Background(), "INBOX", mail); err != nil {
+		t.Error(err)
+	}
+	if list, _ := f.Store.RecentMails(5); len(list) != 1 || list[0].Importance != "important" {
+		t.Errorf("mails = %+v", list)
+	}
+}
+
+func TestOfficePreview(t *testing.T) {
+	if _, err := exec.LookPath("soffice"); err != nil {
+		t.Skip("LibreOffice is not installed")
+	}
+	f := setup(t)
+	path := filepath.Join(f.dir, "a.rtf")
+	os.WriteFile(path, []byte(`{\rtf1 Hello}`), 0o600)
+	f.Store.AddFile(store.File{Way: store.ToPhone, Name: "a.rtf", Path: path, Kind: "file"})
+	h := routes(context.Background(), f.App)
+	for query, has := range map[string]string{"": `{"pages":1}`, "?page=1": "PNG"} {
+		if code, body := post(t, h, "GET", "/api/files/1/preview"+query, "", true); code != 200 || !strings.Contains(body, has) {
+			t.Errorf("%q = %d %.200q", query, code, body)
+		}
+	}
 }

@@ -39,6 +39,7 @@ var toolLevels = map[string]Level{
 	"delegate_task":        Ask,
 	"schedule_join":        Ask,
 	"schedule_instruction": Safe,
+	"finish_job":           Safe,
 	"list_scheduled":       Safe,
 	"cancel_scheduled":     Safe,
 	"stop_running":         Safe,

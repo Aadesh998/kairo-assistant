@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"regexp"
@@ -110,7 +111,9 @@ func (w *Watcher) session(ctx context.Context) error {
 			if uint64(e.UID) <= last {
 				continue
 			}
-			w.Triage.Handle(ctx, w.Config.Mailbox, e)
+			if err := w.Triage.Handle(ctx, w.Config.Mailbox, e); err != nil {
+				return fmt.Errorf("a new mail is not rated yet, trying again: %w", err)
+			}
 			last = uint64(e.UID)
 			w.Store.Set(key, strconv.FormatUint(last, 10))
 		}
@@ -209,7 +212,7 @@ func readText(r io.Reader) string {
 	}
 	text = strings.Join(strings.Fields(text), " ")
 	if len(text) > 4000 {
-		text = text[:4000]
+		text = strings.ToValidUTF8(text[:4000], "")
 	}
 	return text
 }

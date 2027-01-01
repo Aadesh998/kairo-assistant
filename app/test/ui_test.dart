@@ -109,10 +109,11 @@ class FakeApi implements Api {
           },
         ],
         'jobs': [
-          {'id': 10, 'at': '2027-01-01T06:32:30Z', 'session': 's1', 'title': 'Watch the training build', 'text': 'Monitor the Claude session.'},
+          {'id': 10, 'at': '2027-01-01T06:32:30Z', 'session': 's1', 'title': 'Watch the training build', 'text': 'Monitor the Claude session.', 'repeats': true, 'status': 'pending'},
+          {'id': 9, 'at': '2027-01-01T05:00:00Z', 'session': 's1', 'title': 'Watch the upload', 'text': 'Look at it.', 'status': 'failed', 'problem': 'The upload was refused.'},
         ],
         'commands': [
-          {'at': '2027-01-01T04:20:00Z', 'session': 's3', 'text': 'zip -r files.zip ~/Files', 'status': 'running'},
+          {'at': '2027-01-01T04:20:00Z', 'session': 's3', 'text': 'zip -r files.zip ~/Files', 'about': 'Pack your files into one.', 'status': 'running'},
           {'at': '2027-01-01T04:15:00Z', 'session': 's1', 'text': 'ls /nowhere', 'status': 'failed', 'ended': '2027-01-01T04:15:01Z'},
         ],
       };
@@ -296,7 +297,7 @@ void main() {
       expect(find.text('Needs you'), findsOneWidget);
       Future<void> press(Finder f) async {
         await tester.pump(const Duration(seconds: 1)); // the page scrolls to the text field by itself
-        await tester.ensureVisible(f);
+        await Scrollable.ensureVisible(tester.element(f), alignment: 0.5);
         await tester.pump();
         await tester.tap(f);
         await tester.pump();
@@ -321,6 +322,9 @@ void main() {
       await tester.pump();
       expect(find.textContaining('Phone to laptop, 2.0 MB'), findsOneWidget);
       expect(find.textContaining('in Session 1', findRichText: true), findsNWidgets(2)); // a job and a command
+      expect(find.textContaining('repeats until finished', findRichText: true), findsOneWidget);
+      expect(find.textContaining('The upload was refused.', findRichText: true), findsOneWidget);
+      expect(find.text('Pack your files into one.'), findsNWidgets(2)); // running now, and in the log
       expect(find.textContaining('no longer kept', findRichText: true), findsOneWidget);
       expect(find.byTooltip('Open bill.pdf'), findsOneWidget);
       expect(find.byTooltip('Open report.png'), findsNothing);

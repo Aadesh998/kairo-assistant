@@ -23,6 +23,7 @@ type Scheduler struct {
 
 func Run(ctx context.Context, a *app.App) {
 	s := &Scheduler{app: a}
+	s.recoverJobs(ctx)
 	ticker := time.NewTicker(20 * time.Second)
 	defer ticker.Stop()
 	for {

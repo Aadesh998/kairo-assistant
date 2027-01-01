@@ -34,7 +34,8 @@ type Input struct {
 	Session    string // empty for the origin's own session
 	Reason     string
 	Autonomous bool
-	Files      []int64 // uploads that came with it
+	Files      []int64    // uploads that came with it
+	Job        *tools.Job // the scheduled job this is a run of
 }
 
 type Agent struct {
@@ -98,6 +99,9 @@ func (a *Agent) Run(ctx context.Context, in Input) (string, []string) {
 	case lock <- struct{}{}:
 		defer func() { <-lock }()
 	case <-ctx.Done():
+		if in.Job != nil {
+			in.Job.End(tools.JobCancelled, "")
+		}
 		return "Stopped before I started.", nil
 	}
 
@@ -129,6 +133,9 @@ func (a *Agent) Run(ctx context.Context, in Input) (string, []string) {
 	}
 	a.event(chat.Event{Kind: "message", Session: sess.ID})
 	ctx = tools.WithSession(ctx, sess.ID)
+	if in.Job != nil {
+		ctx = tools.WithJob(ctx, in.Job)
+	}
 	t := &turn{session: sess.ID}
 	if in.Origin == "app" {
 		t.suggest = make(chan string, 1)
@@ -160,7 +167,12 @@ func (a *Agent) Run(ctx context.Context, in Input) (string, []string) {
 	a.last, a.reply = t.actions, answered
 	a.mu.Unlock()
 	voiceUpdate := in.Origin == "voice" && a.Config.Notify.VoiceCommands
-	if in.Autonomous || len(t.auto) > 0 || voiceUpdate {
+	finished := true // a check that found nothing new, or a failure, is not news here
+	if in.Job != nil {
+		state, _ := in.Job.Outcome()
+		finished = state == tools.JobDone
+	}
+	if finished && (in.Autonomous || len(t.auto) > 0 || voiceUpdate) {
 		a.sendUpdate(context.WithoutCancel(ctx), in, reply, answered, t)
 	}
 	return reply, t.actions
@@ -195,9 +207,15 @@ func (a *Agent) think(ctx context.Context, in Input, sess *store.Session, asked 
 		}
 	}
 	if ctx.Err() != nil {
+		if in.Job != nil {
+			in.Job.End(tools.JobCancelled, "")
+		}
 		return "Stopped."
 	}
 	if err != nil {
+		if in.Job != nil {
+			in.Job.End(tools.JobFailed, err.Error())
+		}
 		a.Store.Log("error", err.Error())
 		return "Sorry, I could not finish: " + err.Error()
 	}
@@ -377,13 +395,13 @@ func (a *Agent) Post(session, text string) {
 }
 
 // command adds a line to the command log.
-func (a *Agent) command(session, name string, input map[string]any, status string) int64 {
+func (a *Agent) command(session, name, about string, input map[string]any, status string) int64 {
 	text, _ := input["command"].(string)
 	if text == "" { // delegate_task writes its own line
 		return 0
 	}
 	defer a.event(chat.Event{Kind: "activity"})
-	return a.Store.AddCommand(session, text, status)
+	return a.Store.AddCommand(session, about, text, status)
 }
 
 func (a *Agent) event(e chat.Event) {
@@ -436,30 +454,52 @@ func (a *Agent) runTool(ctx context.Context, in Input, name string, input map[st
 	case policy.Never:
 		a.Store.Log("blocked", detail)
 		a.step(t.session, "Blocked: "+detail)
-		a.command(t.session, name, input, "blocked")
+		a.command(t.session, name, about, input, "blocked")
 		return fail("Blocked by Kairo's safety policy. Do not try this again.")
 	case policy.Ask:
 		critical := policy.Critical(name, input)
+		// A yes inside a job covers the same programs for the rest of that job.
+		var programs []string
+		covers := false
+		if command, _ := input["command"].(string); in.Job != nil && name == "run_command" && !policy.Secret(command) {
+			programs, covers = policy.Programs(command)
+		}
 		if !in.Autonomous && !critical && !mustAsk {
 			// The owner asked for this directly; only critical actions need a second yes.
 		} else if auto, score := a.Learner.Auto(action); auto && !critical {
 			t.auto = append(t.auto, fmt.Sprintf("%s (learned from your approvals, score %.2f)", detail, score))
+		} else if covers && !mustAsk && in.Job.Allows(programs) {
+			// Listed in the chat and under Activity like every other command.
 		} else {
 			ask := question(name, input)
 			if len(ask)+len(about) > maxQuestion {
 				return fail("This is too long for the owner to check in one message. Split it into smaller steps or shorten it.")
 			}
-			answer := a.Approvals.Ask(ctx, approval.Request{Action: action, About: about, Question: ask, Reason: in.Reason, Session: t.session})
+			reason := in.Reason
+			if covers {
+				reason += ". Your yes also covers later commands of this job that " + strings.TrimSuffix("use "+strings.Join(programs, ", ")+" or ", "use  or ") + "only read"
+			}
+			answer := a.Approvals.Ask(ctx, approval.Request{Action: action, About: about, Question: ask, Reason: reason, Session: t.session})
 			if answer != approval.Yes {
+				if in.Job != nil {
+					why := "You did not allow a step it needs."
+					if answer == approval.Timeout {
+						why = "It needed your OK, and you did not answer in time."
+					}
+					in.Job.Deny(why)
+				}
 				if answer == approval.No {
 					a.Learner.Reward(action, -1, "denied")
 				}
 				a.Store.Log("denied", detail+" ("+answer+")")
 				a.step(t.session, "Not approved ("+answer+"): "+detail)
-				a.command(t.session, name, input, "denied")
+				a.command(t.session, name, about, input, "denied")
 				return fail("The owner did not approve this action (" + answer + "). Do not retry it.")
 			}
 			a.Learner.Reward(action, 1, "approved")
+			if covers {
+				in.Job.Allow(programs)
+			}
 		}
 	}
 	if screenTools[name] && !t.screen {
@@ -475,7 +515,7 @@ func (a *Agent) runTool(ctx context.Context, in Input, name string, input map[st
 		label = about + "\n" + label
 	}
 	a.step(t.session, label)
-	command := a.command(t.session, name, input, "running")
+	command := a.command(t.session, name, about, input, "running")
 	res, err := tool.Run(ctx, input)
 	if command != 0 {
 		status := "done"

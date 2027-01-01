@@ -71,7 +71,7 @@ class ActivityPage extends StatelessWidget {
               Line(
                 lead: const Padding(padding: EdgeInsets.only(right: 10, top: 1), child: WorkingOrb()),
                 title: _chat(id),
-                detail: live.where((c) => c['session'] == id).map((c) => c['text']).join('\n'),
+                detail: live.where((c) => c['session'] == id).map((c) => (c['about'] ?? '') == '' ? c['text'] : c['about']).join('\n'),
                 trailing: _open(id),
               ),
           ],
@@ -82,48 +82,31 @@ class ActivityPage extends StatelessWidget {
           children: [
             if (jobs.isEmpty) quiet(context, 'Nothing is waiting. Ask in a chat, for example "check my build every 10 minutes".'),
             for (final j in jobs)
-              Material(
-                type: MaterialType.transparency, // shows the tap effect on the card
-                child: ExpansionTile(
-                  shape: const Border(),
-                  key: ValueKey(j['id']),
-                  tilePadding: const EdgeInsets.only(right: 10),
-                  childrenPadding: const EdgeInsets.only(left: 30, right: 10),
-                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                  controlAffinity: ListTileControlAffinity.trailing,
-                  title: Row(
-                    children: [
-                      Icon(Icons.schedule, size: 18, color: colors.onSurfaceVariant),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(j['title'], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15)),
-                      ),
-                    ],
-                  ),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(left: 30),
-                    child: Text(
-                      'Next run ${_when(j['at'])}${j['session'] == '' ? '' : ', in ${_chat(j['session'])}'}',
-                      style: TextStyle(fontSize: 13, height: 1.5, color: colors.onSurfaceVariant),
-                    ),
-                  ),
-                  children: [
-                    SelectableText(j['text'], style: TextStyle(fontSize: 13, height: 1.5, color: colors.onSurfaceVariant)),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Wrap(
-                        children: [
-                          _open(j['session']),
-                          TextButton(
-                            style: TextButton.styleFrom(foregroundColor: colors.error),
-                            onPressed: () => attempt(() => model.api.call('DELETE', '/api/jobs/${j['id']}')),
-                            child: const Text('Cancel job'),
-                          ),
-                        ],
-                      ),
-                    ),
+              _Fold(
+                key: ValueKey('job ${j['id']}'),
+                icon: j['status'] == 'failed' ? Icons.error_outline : Icons.schedule,
+                title: j['title'],
+                state: j['status'] == 'failed' ? 'Failed' : '',
+                stateColor: colors.error,
+                detail: [
+                  if (j['status'] == 'failed')
+                    '${_when(j['at'])}. ${j['problem']}'
+                  else ...[
+                    j['status'] == 'running' ? 'Running now' : 'Next run ${_when(j['at'])}',
+                    if (j['repeats'] == true) 'repeats until finished',
+                    if (j['session'] != '') 'in ${_chat(j['session'])}',
                   ],
-                ),
+                ].join(', '),
+                body: SelectableText(j['text'], style: TextStyle(fontSize: 13, height: 1.5, color: colors.onSurfaceVariant)),
+                actions: [
+                  _open(j['session']),
+                  if (j['status'] != 'failed')
+                    TextButton(
+                      style: TextButton.styleFrom(foregroundColor: colors.error),
+                      onPressed: () => attempt(() => model.api.call('DELETE', '/api/jobs/${j['id']}')),
+                      child: const Text('Cancel job'),
+                    ),
+                ],
               ),
           ],
         ),
@@ -168,39 +151,104 @@ class ActivityPage extends StatelessWidget {
           note: commands.isEmpty ? '' : 'Last ${commands.length}',
           actions: [TextButton(onPressed: () => attempt(() => model.showPage('commands')), child: const Text('See all commands'))],
           children: [
-            if (commands.isEmpty) quiet(context, 'Commands Kairo runs on your laptop are listed here with the chat they ran in.'),
+            if (commands.isEmpty) quiet(context, 'What Kairo runs on your laptop is listed here in plain words. Tap a row for the exact command.'),
             for (final c in commands)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SelectableText(c['text'], minLines: 1, maxLines: 3, style: mono),
-                          Text.rich(
-                            TextSpan(
-                              style: TextStyle(fontSize: 13, height: 1.5, color: colors.onSurfaceVariant),
-                              children: [
-                                TextSpan(
-                                  text: _states[c['status']] ?? c['status'],
-                                  style: TextStyle(fontWeight: FontWeight.w600, color: state(c['status'])),
-                                ),
-                                TextSpan(text: ', ${_when(c['at'])}, in ${_chat(c['session'])}'),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    _open(c['session']),
-                  ],
+              _Fold(
+                key: ValueKey('command ${c['at']} ${c['text']}'),
+                icon: Icons.terminal,
+                title: (c['about'] ?? '') == '' ? (c['text'] as String).split('\n').first : c['about'],
+                code: (c['about'] ?? '') == '', // older ones have no explanation
+                state: _states[c['status']] ?? c['status'],
+                stateColor: state(c['status']),
+                detail: '${_when(c['at'])}, in ${_chat(c['session'])}',
+                body: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: colors.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
+                  child: SelectableText(c['text'], style: mono),
                 ),
+                actions: [_open(c['session'])],
               ),
           ],
         ),
       ],
+    );
+  }
+}
+
+/// One row in plain words. A tap shows the rest.
+class _Fold extends StatelessWidget {
+  const _Fold({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.code = false,
+    this.state = '',
+    this.stateColor,
+    required this.detail,
+    required this.body,
+    required this.actions,
+  });
+  final IconData icon;
+  final String title, state, detail;
+  final bool code;
+  final Color? stateColor;
+  final Widget body;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final quiet = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Material(
+      type: MaterialType.transparency, // shows the tap effect on the card
+      child: ExpansionTile(
+        shape: const Border(),
+        tilePadding: const EdgeInsets.only(right: 10),
+        childrenPadding: const EdgeInsets.only(left: 30, right: 10),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        controlAffinity: ListTileControlAffinity.trailing,
+        title: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(icon, size: 18, color: quiet),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: code ? 1 : null,
+                overflow: code ? TextOverflow.ellipsis : null,
+                style: code ? mono : const TextStyle(fontSize: 15, height: 1.4),
+              ),
+            ),
+          ],
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(left: 30),
+          child: Text.rich(
+            TextSpan(
+              style: TextStyle(fontSize: 13, height: 1.5, color: quiet),
+              children: [
+                if (state != '')
+                  TextSpan(
+                    text: '$state, ',
+                    style: TextStyle(fontWeight: FontWeight.w600, color: stateColor),
+                  ),
+                TextSpan(text: detail),
+              ],
+            ),
+          ),
+        ),
+        children: [
+          body,
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(children: actions),
+          ),
+        ],
+      ),
     );
   }
 }

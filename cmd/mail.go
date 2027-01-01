@@ -34,7 +34,10 @@ var mailCheckCmd = &cobra.Command{
 			return err
 		}
 		for _, e := range emails {
-			r := a.Mail.Triage.Decide(cmd.Context(), e)
+			r, err := a.Mail.Triage.Decide(cmd.Context(), e)
+			if err != nil {
+				return err
+			}
 			fmt.Printf("%-9s %s | %s\n", r.Importance, e.From, e.Subject)
 			if r.Summary != "" {
 				fmt.Println("          ", r.Summary)

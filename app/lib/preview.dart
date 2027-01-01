@@ -23,7 +23,9 @@ class _PreviewState extends State<Preview> {
   FileInfo get file => widget.file;
   Api get api => widget.model.api;
   bool get picture => file.kind == 'image' && file.size < 20 << 20;
-  late final Future<dynamic> data = picture ? api.bytes(file.id) : api.call('GET', '/api/files/${file.id}/preview');
+  late final Future<dynamic> data = picture
+      ? api.bytes(file.id)
+      : api.call('GET', '/api/files/${file.id}/preview', null, const Duration(seconds: 60)); // Office files take a moment
 
   Widget _body(BuildContext context, Object data) {
     if (data is Uint8List) {
@@ -151,7 +153,25 @@ class _PageState extends State<_Page> with AutomaticKeepAliveClientMixin {
       child: FutureBuilder(
         future: data,
         builder: (_, s) => s.hasData
-            ? Image.memory(s.data!, width: double.infinity, fit: BoxFit.fitWidth, semanticLabel: 'Page ${widget.number} of ${widget.count}')
+            ? Tooltip(
+                message: 'Click to zoom',
+                child: InkWell(
+                  onTap: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => Dialog.fullscreen(
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: InteractiveViewer(maxScale: 8, child: Center(child: Image.memory(s.data!))),
+                          ),
+                          const Positioned(top: 12, right: 12, child: CloseButton()),
+                        ],
+                      ),
+                    ),
+                  ),
+                  child: Image.memory(s.data!, width: double.infinity, fit: BoxFit.fitWidth, semanticLabel: 'Page ${widget.number} of ${widget.count}'),
+                ),
+              )
             : AspectRatio(
                 aspectRatio: 1 / 1.414, // A4, so the list does not jump
                 child: Center(child: s.hasError ? Text('Page ${widget.number} could not be shown.') : const CircularProgressIndicator()),

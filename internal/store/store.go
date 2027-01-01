@@ -38,7 +38,12 @@ func Open() (*Store, error) {
 		"tasks ADD COLUMN source", "tasks ADD COLUMN done_at",
 		"sessions ADD COLUMN suggestion", // what the owner may ask next
 		"sessions ADD COLUMN pinned",     // 1 when the owner pinned the chat
+		"commands ADD COLUMN about",      // what it does, in plain words
 		"scheduled ADD COLUMN session",   // the chat it was asked in
+		"scheduled ADD COLUMN repeat",    // the pause between two runs, empty for a job that runs once
+		"scheduled ADD COLUMN pause",     // the pause after the next run, empty before the first
+		"scheduled ADD COLUMN allowed",   // programs the owner said yes to, one per line
+		"scheduled ADD COLUMN problem",   // why it failed
 		"messages ADD COLUMN reason",     // set when Kairo started the request itself
 		"messages ADD COLUMN actions",    // what Kairo did for a reply, as JSON
 	} {

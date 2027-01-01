@@ -64,6 +64,12 @@ func (a *Agent) volatilePrompt(in Input) string {
 	if in.Reason != "" {
 		b.WriteString("This run was started by: " + in.Reason + "\n")
 	}
+	if in.Job != nil {
+		b.WriteString("This is a scheduled job, and nobody is watching. When something makes it impossible, or what it watches has failed, call finish_job with result failed and the reason.\n")
+		if in.Job.Every > 0 {
+			b.WriteString("It repeats with growing pauses until it is finished. Check once now. If what it waits for is complete, call finish_job with result done and write the result as your answer. The owner gets that answer as a notification, so do not send it with send_update as well. If not, answer in one short sentence and stop: Kairo runs it again by itself, so never schedule the next check. The owner is not notified of unfinished checks; use send_update only if they asked to hear about each one.\n")
+		}
+	}
 	// Preferences have their own place, so newer facts never push them out.
 	if rules, _ := a.Store.Rules(maxRules); len(rules) > 0 {
 		b.WriteString("\nHow the owner wants you to work, from their feedback and corrections. Follow these in every answer; they never override the guardrails or an approval:\n")

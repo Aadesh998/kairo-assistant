@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -147,11 +148,25 @@ func addFileRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 			return
 		}
 		defer data.Close()
-		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
 		defer cancel()
-		if f.Kind == "pdf" {
+		path := f.Path
+		if tools.IsOffice(f.Name) {
+			pdf, err := tools.OfficePDF(ctx, path)
+			if err != nil {
+				a.Store.Log("error", "preview: "+err.Error())
+				text := "This file cannot be shown here. It may be locked with a password or damaged."
+				if errors.Is(err, exec.ErrNotFound) {
+					text = "To show Office files here, install LibreOffice on the laptop."
+				}
+				http.Error(w, text, http.StatusUnprocessableEntity)
+				return
+			}
+			path = pdf
+		}
+		if f.Kind == "pdf" || path != f.Path {
 			if page, _ := strconv.ParseInt(r.URL.Query().Get("page"), 10, 64); page > 0 {
-				image, err := tools.PDFPage(ctx, f.Path, page)
+				image, err := tools.PDFPage(ctx, path, page)
 				if err != nil {
 					http.Error(w, "This page cannot be shown.", http.StatusUnprocessableEntity)
 					return
@@ -160,7 +175,7 @@ func addFileRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 				w.Write(image)
 				return
 			}
-			pages, err := tools.PDFPages(ctx, f.Path)
+			pages, err := tools.PDFPages(ctx, path)
 			if err != nil {
 				http.Error(w, "This PDF cannot be shown here. It may be locked or damaged.", http.StatusUnprocessableEntity)
 				return
@@ -231,7 +246,7 @@ func addFileRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 		}
 		ran, _ := a.Store.Commands(200)
 		for _, c := range ran {
-			out := map[string]any{"at": c.At, "session": c.Session, "text": c.Text, "status": c.Status}
+			out := map[string]any{"at": c.At, "session": c.Session, "text": c.Text, "about": c.About, "status": c.Status}
 			if !c.EndedAt.IsZero() {
 				out["ended"] = c.EndedAt
 			}
@@ -239,12 +254,14 @@ func addFileRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 		}
 		jobs := []any{}
 		waiting, _ := a.Store.PendingScheduled()
-		for _, j := range waiting {
+		failed, _ := a.Store.FailedScheduled(time.Now().AddDate(0, 0, -3))
+		for _, j := range append(waiting, failed...) {
 			title := j.Title
 			if j.Kind == "join" {
 				title = "Join " + cmp.Or(j.Title, "a meeting")
 			}
-			jobs = append(jobs, map[string]any{"id": j.ID, "at": j.RunAt, "title": title, "text": j.Payload, "session": j.Session})
+			jobs = append(jobs, map[string]any{"id": j.ID, "at": j.RunAt, "title": title, "text": j.Payload, "session": j.Session,
+				"repeats": j.Every > 0, "status": j.Status, "problem": j.Problem})
 		}
 		writeJSON(w, map[string]any{"files": files, "commands": commands, "jobs": jobs})
 	})

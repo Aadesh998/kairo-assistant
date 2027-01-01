@@ -91,6 +91,7 @@ func (s *Store) queryFiles(query string, args ...any) ([]File, error) {
 
 // Command is one command Kairo ran, or was stopped from running.
 type Command struct {
+	About   string // what it does, in plain words
 	ID      int64
 	At      time.Time
 	Session string
@@ -99,8 +100,8 @@ type Command struct {
 	EndedAt time.Time
 }
 
-func (s *Store) AddCommand(session, text, status string) int64 {
-	res, err := s.db.Exec(`INSERT INTO commands (at, session, text, status) VALUES (?, ?, ?, ?)`, now(), session, text, status)
+func (s *Store) AddCommand(session, about, text, status string) int64 {
+	res, err := s.db.Exec(`INSERT INTO commands (at, session, about, text, status) VALUES (?, ?, ?, ?, ?)`, now(), session, about, text, status)
 	if err != nil {
 		return 0
 	}
@@ -118,7 +119,7 @@ func (s *Store) StopCommands() {
 }
 
 func (s *Store) Commands(limit int) ([]Command, error) {
-	rows, err := s.db.Query(`SELECT id, at, session, text, status, ended_at FROM commands ORDER BY id DESC LIMIT ?`, limit)
+	rows, err := s.db.Query(`SELECT id, at, session, about, text, status, ended_at FROM commands ORDER BY id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +128,7 @@ func (s *Store) Commands(limit int) ([]Command, error) {
 	for rows.Next() {
 		var c Command
 		var at, ended string
-		if err := rows.Scan(&c.ID, &at, &c.Session, &c.Text, &c.Status, &ended); err != nil {
+		if err := rows.Scan(&c.ID, &at, &c.Session, &c.About, &c.Text, &c.Status, &ended); err != nil {
 			return nil, err
 		}
 		c.At, c.EndedAt = parseTime(at), parseTime(ended)

@@ -220,11 +220,15 @@ To connect the phone:
 
 **Files from the laptop** appear in the phone app, in their chat and on the Activity page. Nothing is downloaded until you tap a file; then it is saved to the phone's Downloads. Ask Kairo in a chat, press **Send to phone** on the desktop Activity page, or run `kairo send <file>`.
 
-**Preview:** click a file in a chat to see it in a panel next to the chat (over it on the phone): pictures, PDFs, and the first 100 KB of text, code and Markdown. Other types open in their own app.
+**Preview:** click a file in a chat to see it in a panel next to the chat (over it on the phone): pictures, PDFs, Word, Excel and PowerPoint files (needs LibreOffice on the laptop), and the first 100 KB of text, code and Markdown. Click a page to zoom. Other types open in their own app.
 
 **Pin** keeps a chat at the top of the menu. **Suggestions:** after an answer Claude may guess your next request; tap it (or press Tab) to put it in the message box. Codex has none.
 
 **Questions** that need your OK start with a plain sentence by Kairo, followed by the exact command.
+
+**Repeating jobs:** ask for example "check my build every 10 minutes". Kairo repeats the check by itself until it is finished, and only then notifies you. The pause doubles after each unfinished check (10, 20, 40, 60 minutes; at most 1 hour, or your own pause if that is longer) and varies by 10%. If a check fails, the job stops, you get a notification, and **Activity → Scheduled** shows why for 3 days. After a restart a repeating job goes on.
+
+A terminal command in a job asks once. Your yes covers the same programs for the rest of that job, and commands that only read. Commands that touch passwords or keys, write files with `>` or start other shells ask every time, and blocked commands stay blocked.
 
 **Clean-up:** once a day Kairo deletes everything in `~/.kairo/files` that is older than 30 days. The Activity page still lists those files, as "no longer kept". Files you downloaded to the phone stay.
 
