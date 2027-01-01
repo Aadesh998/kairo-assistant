@@ -6,7 +6,7 @@ Do these steps once, in order. Each step ends with a **Check** so you know it wo
 |---|---|---|
 | 1 | Install packages | yes |
 | 2 | Build and install Kairo | yes |
-| 3 | API keys | yes |
+| 3 | Sign in to Claude, and keys | yes |
 | 4 | Your persona | yes |
 | 5 | Google: Gmail + Calendar | recommended |
 | 6 | Telegram on your phone | optional |
@@ -31,20 +31,26 @@ sudo pacman -S --needed go gcc pipewire wtype grim keyd whisper-cpp ffmpeg poppl
 | `whisper-cpp` | Speech to text on this computer |
 | `ffmpeg`, `poppler` | Read images, audio and PDFs you attach |
 
+For previews of Word, Excel and PowerPoint files also install `libreoffice-fresh`.
+
 Optional extras:
 - `uv tool install piper-tts`, then `make models`: Kairo's voice
-- **Claude Code** (`claude`) and/or **Codex**, so Kairo can hand off coding work
+- **Codex**, which takes over when Claude's limit is reached
 - The **ECC** skill library cloned to `~/Documents/research/ECC`
 
-**Check:** `go version` prints Go 1.23 or newer.
+**Check:** `go version` prints Go 1.27 or newer.
 
 ---
 
 ## 2. Build and install Kairo
 
+**Download:** unpack `kairo-<version>-linux-x64.tar.gz` from the [latest release](https://github.com/Aadesh998/kairo-assistant/releases/latest), run `./install.sh` in it, then `kairo init`.
+
+**Or build it yourself:**
 ```bash
-git clone <this repo> ~/kairo && cd ~/kairo
+git clone https://github.com/Aadesh998/kairo-assistant.git ~/kairo && cd ~/kairo
 make install          # builds and copies `kairo` to ~/.local/bin
+make desktop          # builds and installs the desktop app (needs Flutter)
 kairo init            # creates ~/.kairo with config.yaml, persona.yaml, .env, skills/
 ```
 
@@ -52,7 +58,7 @@ kairo init            # creates ~/.kairo with config.yaml, persona.yaml, .env, s
 
 ---
 
-## 3. API keys
+## 3. Sign in and keys
 
 Open `~/.kairo/.env` and paste your keys after the `=`:
 
@@ -186,6 +192,7 @@ Hyprland can't bind Space as a modifier key, so `keyd` turns "hold Space + K" in
 ```bash
 make hotkey      # installs scripts/keyd-kairo.conf to /etc/keyd and starts keyd (sudo)
 ```
+With the download instead, in its folder: `sudo install -Dm644 keyd-kairo.conf /etc/keyd/kairo.conf && sudo systemctl enable keyd && sudo systemctl restart keyd`
 
 Then add these lines to `~/.config/hypr/bindings.lua`:
 ```lua

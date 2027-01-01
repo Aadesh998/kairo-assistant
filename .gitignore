@@ -2,3 +2,4 @@
 .env
 *.db
 assets/orb/
+/dist/

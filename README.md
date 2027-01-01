@@ -1,16 +1,44 @@
 # Kairo
 
-**Your personal AI assistant for the Linux desktop.** Press **Space + K**, talk, and Kairo works on your computer for you, like a human personal assistant. It:
-- runs your day: meetings, mail, calendar, reminders
-- opens and controls apps
+**Your personal AI assistant on your own Linux computer, with a desktop app and an Android app.** Ask in a chat or by voice, and Kairo works on your computer for you:
+
+- runs your day: meetings, mail, to-dos, reminders, a daily report
+- opens and controls apps, and runs commands after your OK
+- repeats a job until it is finished, and tells you if it fails
+- moves files between phone and laptop
 - hands coding work to Claude Code
-- sends you updates on your phone
 
-It learns from your feedback and never crosses the boundaries you set.
+It thinks with your own **Claude** subscription, and continues on **Codex** when Claude's limit is reached. No API key, no extra bill.
 
-![Kairo orb](assets/preview.png)
+![Kairo on the desktop: a chat with a file open next to it](assets/desktop.png)
 
-Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
+| Question before a risky step | Activity: jobs, files, commands | The voice orb |
+|---|---|---|
+| ![A question in plain words with the exact command below](assets/phone-question.png) | ![Activity page on the phone](assets/phone-activity.png) | ![The voice orb](assets/preview.png) |
+
+*The app pictures use made-up data.*
+
+## Download
+
+Get both apps from the **[latest release](https://github.com/Aadesh998/kairo-assistant/releases/latest)**:
+
+| File | For |
+|---|---|
+| `kairo-<version>-linux-x64.tar.gz` | The laptop: Kairo itself and the desktop app |
+| `kairo-<version>.apk` | The Android phone (64-bit ARM, which is nearly every phone) |
+
+**Laptop** (Arch Linux with Hyprland; install the [packages](#requirements) first):
+```bash
+tar -xzf kairo-*-linux-x64.tar.gz && cd kairo-linux-x64
+./install.sh
+kairo init        # first time only, then follow SETUP.md
+```
+
+**Phone:** open the APK and allow the install. The app needs Kairo running on your laptop: [connect the phone](#connect-the-phone).
+
+**Update:** run `./install.sh` of the new version, then `systemctl --user restart kairo`, and reopen the desktop app. Install the new APK over the old one. Your chats and settings stay.
+
+`SHA256SUMS` in the release lets you check the downloads: `sha256sum -c SHA256SUMS`.
 
 ---
 
@@ -34,6 +62,7 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
 
 | Area | What it does |
 |---|---|
+| **Desktop and phone apps** | The same chats, history and live progress on both, with questions, stop, pinned chats, file preview and suggested next prompts. See [Desktop and phone apps](#desktop-and-phone-apps). |
 | **Voice** | Hold **Space + K**. A glass orb appears and Kairo says "Yes?". It listens and answers out loud, and the status pill under the orb shows what it heard and what it's doing. The mic is only open while you give a request: once Kairo starts running something, it lets go of the mic so your music or video keeps playing. |
 | **Computer control** | Opens apps and links, switches windows and workspaces, types, reads the screen (screenshot + vision), runs safe commands. |
 | **Meetings** | Syncs Google Calendar. Two minutes before a meeting with a Meet, Zoom or Teams link it shows a "Shall I join?" card, then opens it with mic and camera off. It can also join at a set time ("join the meet at 3"). |
@@ -41,10 +70,10 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
 | **Reminders and tasks** | "Remind me at 5 to send the invoice". Reminders survive restarts. You get a morning brief and an evening summary. |
 | **Notifications** | The orb pops up with the message, Kairo says it, and it's also sent to the phone app, and to Telegram if you turn that on. Quiet hours are respected. |
 | **Delegation** | Kairo never writes code itself. Coding tasks go to Claude Code (or Codex) in the background, and you get the result when it finishes. |
-| **Phone control** | Message Kairo on Telegram. Your PC does the work and the reply comes back to your phone, with approval buttons. |
+| **Repeating jobs** | "Check my build every 10 minutes." Kairo checks until it is finished, waits longer each time, and notifies you when it is done or has failed. |
+| **Telegram** (optional, off by default) | Message Kairo on Telegram as well, with approval buttons. |
 | **Send files** | "Send me the latest APK": any file, of any size, shows up in the phone app and is downloaded when you tap it. Protected files are never sent. |
-| **Desktop and phone apps** | The same sessions, history and live progress on both, with approvals, stop, and a Claude / Codex switch. See [Desktop and phone apps](#desktop-and-phone-apps). |
-| **Memory and learning** | Remembers facts about you and learns from your approvals, corrections and 👍/👎. After enough approvals it stops asking for routine actions. |
+| **Memory and learning** | Remembers facts about you and learns from your approvals, corrections and 👍/👎. After enough approvals it stops asking for routine actions, but never for terminal commands in a chat. |
 | **Approvals** | When an action needs your OK, Kairo never asks out loud. A card with **Yes / No / Later** buttons appears under the orb (with a chime) and on your phone. Click or tap one. |
 | **Interrupt** | Click **■ Stop** on the orb's pill, press SUPER + SHIFT + J, send `/stop` on Telegram, or right-click the orb. |
 | **Guardrails** | Secrets, production keys, deploys and destructive commands are blocked in code. Nothing is sent to other people without your approval. |
@@ -87,7 +116,7 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
 ## Requirements
 
 - Arch Linux with **Hyprland 0.56+** (Lua config, as in Omarchy) and **PipeWire**
-- **Go 1.23+** and a C compiler (`gcc`), needed for the orb window
+- To build it yourself: **Go 1.27+** and a C compiler (`gcc`), needed for the orb window
 - Packages:
   ```bash
   sudo pacman -S --needed go gcc pipewire wtype grim keyd whisper-cpp ffmpeg poppler
@@ -102,15 +131,20 @@ Written in Go as one CLI binary, built for Arch Linux + Hyprland (Omarchy).
 - Optional: the ECC repository (Everything Claude Code) cloned to `~/Documents/research/ECC` for the extra skills
 - **Claude Code** (`claude`), signed in with your Claude plan: Kairo's brain
 - Optional: **Codex** (`codex login` with your ChatGPT plan): takes over when Claude's limit is reached
-- Optional, for the apps: Flutter to build them, and Tailscale on the computer and the phone
+- Optional: **LibreOffice** (`libreoffice-fresh`) to preview Word, Excel and PowerPoint files
+- For the phone app: **Tailscale** on the computer and the phone
+- To build the apps yourself: Flutter, and the Android SDK for the APK
 
 ---
 
 ## Installation
 
+Use the [download](#download), or build it yourself:
+
 ```bash
-git clone <this repo> kairo && cd kairo
+git clone https://github.com/Aadesh998/kairo-assistant.git kairo && cd kairo
 make install          # builds and copies `kairo` to ~/.local/bin
+make desktop          # builds and installs the desktop app (needs Flutter)
 kairo init            # creates ~/.kairo with config.yaml, persona.yaml and .env
 ```
 
@@ -119,7 +153,6 @@ Then follow **[SETUP.md](SETUP.md)** step by step. It covers keys, Google sign-i
 ```bash
 nano ~/.kairo/.env                 # paste your keys
 kairo google login                 # Gmail + Calendar
-kairo channels telegram-setup      # send "hi" to your bot
 make hotkey                        # Space + K (needs sudo)
 kairo service install              # run Kairo automatically from now on
 ```
@@ -134,11 +167,13 @@ Everything lives in `~/.kairo/` (change the location with `KAIRO_HOME`).
 |---|---|
 | `config.yaml` | All settings (below) |
 | `persona.yaml` | Who you are, your work, routine and boundaries |
-| `.env` | API keys (chmod 600, never commit it) |
+| `.env` | Google and Telegram keys (chmod 600, never commit it) |
 | `skills/` | Your own skills (`<name>/SKILL.md`) |
 | `kairo.db` | Activity, tasks, memory, mail, calendar, learning |
 | `google-token.json` | Google sign-in |
 | `orb/`, `chime.wav`, `state.json`, `orb-position` | Orb animation and its state |
+| `files/` | Files moved between phone and laptop, deleted after 30 days |
+| `previews/` | Office files turned into PDF for the preview, deleted after a day |
 | `delegations/` | Logs of Claude Code / Codex jobs |
 
 ### `config.yaml` sections
@@ -182,8 +217,8 @@ You can drag the orb anywhere; it remembers the position. Double-click or right-
 ### Without voice
 With voice turned off (`voice.enabled: false`), **Space + K** opens the [desktop app](#desktop-and-phone-apps) instead of the mic. Pressing it again focuses the window that's already open.
 
-### From your phone (Telegram)
-Just chat with your bot. You can also use:
+### From Telegram (optional)
+It is off until you turn on **Use Telegram too** in Settings. Just chat with your bot. You can also use:
 - `yes` / `no` / `later` to answer a question, or tap its buttons
 - `/tasks`, `/done <id>`, `/snooze <id> <minutes>`
 - `/stop` to stop everything, `/wake` to wake Kairo on the PC
@@ -199,42 +234,47 @@ make desktop     # builds and installs the desktop app ("Kairo" in your launcher
 make apk         # builds the Android app
 ```
 
-To connect the phone:
+#### Connect the phone
 1. Install Tailscale on the computer and the phone, with the same account.
 2. Set `remote.enabled: true` in `~/.kairo/config.yaml` and restart Kairo.
 3. Run `kairo pair` and enter the address and code in the app.
 
-**Today** is the same on both: meetings, to-dos, mail sorted into "Needs you", "Important" and "Can wait", health reminders and the daily report.
+#### Today
+It is the same on both: meetings, to-dos, mail sorted into "Needs you", "Important" and "Can wait", health reminders and the daily report.
 - **Mail** needs `mail.enabled: true`. Mail that needs action becomes a to-do; you are reminded an hour before its deadline and again when it is due.
 - **Health** starts with a general daily plan (water, meals, skin care, stretching, exercise, sleep). Change it there or by asking Kairo.
 - **Daily report** is drafted at `report.at` from finished tasks, meetings, your git commits in the `persona.yaml` projects and your requests. Nothing is sent to anyone: check it, then copy it.
 - The phone keeps the next two days of health, task and meeting reminders and rings by itself, so they arrive while the computer is off.
 
-**In a chat** (desktop and phone):
+#### In a chat
 - **+** attaches any file, up to 2 GB each. Claude sees an image, reads a PDF or text file, or gets a transcript of audio. They are kept in `~/.kairo/files` on the laptop.
 - **Mic** turns your speech into text in the message box, so you can fix it before sending. The reply is then read out loud. Claude Code's own `/voice` cannot be used here: it only works inside its terminal.
 - **👍 / 👎** teach Kairo how you want it to work. A 👎 becomes one preference; a 👍 only when it shows a clear one. The newest 20 go with every request, on Claude and Codex. Tap again to undo. Praise never gives permission: only Allow and Deny do that. "You should have asked me first" makes Kairo ask again.
 - The pencil next to a chat's name renames it.
 
-**Learned** lists everything Kairo learned, to change or forget. **Activity** shows which chats are working now, every scheduled job with its next run and a Cancel button, every file between phone and laptop, and every command with its chat and result. Something scheduled from a chat runs in that chat.
+#### Activity, Commands and Learned
+- **Activity** shows which chats are working now, every scheduled job with its next run and a Cancel button, every file between phone and laptop, and what Kairo ran, in plain words. Tap a row for the exact command.
+- **Commands** lists everything Kairo can do and every terminal command.
+- **Learned** lists everything Kairo learned, to change or forget.
 
-**Files from the laptop** appear in the phone app, in their chat and on the Activity page. Nothing is downloaded until you tap a file; then it is saved to the phone's Downloads. Ask Kairo in a chat, press **Send to phone** on the desktop Activity page, or run `kairo send <file>`.
+#### Files
+**From the laptop:** files appear in the phone app, in their chat and on the Activity page. Nothing is downloaded until you tap a file; then it is saved to the phone's Downloads. Ask Kairo in a chat, press **Send to phone** on the desktop Activity page, or run `kairo send <file>`.
 
 **Preview:** click a file in a chat to see it in a panel next to the chat (over it on the phone): pictures, PDFs, Word, Excel and PowerPoint files (needs LibreOffice on the laptop), and the first 100 KB of text, code and Markdown. Click a page to zoom. Other types open in their own app.
 
-**Pin** keeps a chat at the top of the menu. **Suggestions:** after an answer Claude may guess your next request; tap it (or press Tab) to put it in the message box. Codex has none.
+**Pin** (next to a chat's name) keeps a chat at the top of the menu. **Suggestions:** after an answer Claude may guess your next request; tap it (or press Tab) to put it in the message box. Codex has none.
 
 **Questions** that need your OK start with a plain sentence by Kairo, followed by the exact command.
 
-**Repeating jobs:** ask for example "check my build every 10 minutes". Kairo repeats the check by itself until it is finished, and only then notifies you. The pause doubles after each unfinished check (10, 20, 40, 60 minutes; at most 1 hour, or your own pause if that is longer) and varies by 10%. If a check fails, the job stops, you get a notification, and **Activity → Scheduled** shows why for 3 days. After a restart a repeating job goes on.
+#### Repeating jobs
+Ask for example "check my build every 10 minutes". Kairo repeats the check by itself until it is finished, and only then notifies you. The pause doubles after each unfinished check (10, 20, 40, 60 minutes; at most 1 hour, or your own pause if that is longer) and varies by 10%. If a check fails, the job stops, you get a notification, and **Activity → Scheduled** shows why for 3 days. After a restart a repeating job goes on.
 
 A terminal command in a job asks once. Your yes covers the same programs for the rest of that job, and commands that only read. Commands that touch passwords or keys, write files with `>` or start other shells ask every time, and blocked commands stay blocked.
 
-**Clean-up:** once a day Kairo deletes everything in `~/.kairo/files` that is older than 30 days. The Activity page still lists those files, as "no longer kept". Files you downloaded to the phone stay.
+#### Clean-up, Telegram and notifications
+Once a day Kairo deletes everything in `~/.kairo/files` that is older than 30 days. The Activity page still lists those files, as "no longer kept". Files you downloaded to the phone stay.
 
 **Telegram** is off: Kairo neither sends to it nor reads from it. To use it as well, turn on **Use Telegram too** in Settings (the gear at the bottom of the menu). Files over 50 MB only go to the app.
-
-**Commands** in the menu lists everything Kairo can do and every terminal command.
 
 The phone app notifies you even when it's closed: questions that need your OK, replies to requests you sent from the phone, and everything else Kairo tells you. Tap one to open its chat. Allow notifications and "always run in background" when Android asks. The phone listens to your computer directly over Tailscale, without Google's push service, so Android keeps a small "Connected for alerts" entry. Alerts missed while the phone was offline arrive when it reconnects (the latest 20, up to a week old).
 
@@ -253,6 +293,8 @@ A session on **Auto** uses Claude. When Claude's usage limit is reached, the sam
 | 10 min before other events | Reminder |
 | A task is due | Reminder with Done / Snooze buttons |
 | Important email arrives | Notification, plus a task if action is needed |
+| A repeating job is due | Checks again until it is finished; you hear about the end or a failure |
+| Health plan, report time | Health reminders and a draft of the daily report |
 | A Claude Code job finishes | Result on screen and phone |
 | Every night 03:00, or when the computer is next on | Memory compaction |
 | Evening | Summary of the day |
@@ -405,10 +447,12 @@ kairo/
 │   ├── skills/                 SKILL.md loader
 │   ├── store/                  SQLite tables
 │   ├── config/                 config loading and defaults
-│   ├── daemon/                 background runtime, phone commands, app API and pairing
+│   ├── report/                 daily report
+│   ├── chat/                   live events for the apps
+│   └── daemon/                 background runtime, phone commands, app API and pairing
 ├── app/                        desktop and phone app (Flutter)
-├── assets/                     orb preview images
-└── scripts/                    hyprland.lua, keyd-kairo.conf, kairo.service
+├── assets/                     pictures for this page
+└── scripts/                    install.sh, hyprland.lua, keyd-kairo.conf, kairo.service
 ```
 
 ---
@@ -425,6 +469,8 @@ kairo/
 | Google sign-in shows error 400 | Use Chrome, not Brave (Shields break it); the OAuth client must be a **Desktop app** and you must be a test user |
 | Mail or Calendar stops after 7 days | Publish your Google OAuth app ("In production") |
 | `claude` or `codex` is not signed in | Run `claude` and use `/login`, or run `codex login` |
+| A Word or Excel file has no preview | Install LibreOffice on the laptop; files with a password cannot be shown |
+| A job stopped by itself | **Activity → Scheduled** shows why; open its chat and ask again |
 | No notifications on the phone | Allow them for Kairo in Android's settings, set its battery use to unrestricted, and open the app once |
 | The phone app can't connect | Check Tailscale on both devices, `remote.enabled`, and `kairo activity -n 20` |
 | Links open in the wrong browser | Set `browser.bin`, `browser.mode: existing`, `browser.profile_directory` |
@@ -442,11 +488,14 @@ make test       # Go and Flutter tests
 make install    # build + copy to ~/.local/bin (works while Kairo is running)
 make models     # local whisper + Piper models (for voice)
 make hotkey     # install the keyd Space + K mapping
+make desktop    # build and install the desktop app
+make apk        # build the Android app
+make release    # both downloads for a GitHub release, in dist/
 systemctl --user restart kairo   # run the new build
 ```
 
 Code style:
-- no comments
+- comments only for what the code cannot show
 - one job per file
 - standard library first
 - small packages under `internal/`
