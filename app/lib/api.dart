@@ -9,11 +9,13 @@ class Session {
       title = (j['title'] as String).isEmpty ? 'New session' : j['title'],
       engine = j['engine'],
       updated = DateTime.parse(j['updated']).toLocal(),
-      running = j['running'];
+      running = j['running'],
+      pinned = j['pinned'] ?? false,
+      suggestion = j['suggestion'] ?? '';
 
-  final String id, title, engine;
+  final String id, title, engine, suggestion; // suggestion: what the owner may ask next
   final DateTime updated;
-  final bool running;
+  final bool running, pinned;
 }
 
 class Message {
@@ -41,9 +43,10 @@ class FileInfo {
 }
 
 class Approval {
-  Approval(Map<String, dynamic> j) : id = j['id'], session = j['session'], question = j['question'], reason = j['reason'];
+  Approval(Map<String, dynamic> j) : id = j['id'], session = j['session'], about = j['about'] ?? '', question = j['question'], reason = j['reason'];
 
   final String id, session, question, reason;
+  final String about; // the question in plain words, by Kairo itself
 }
 
 class ApiError implements Exception {
@@ -103,9 +106,9 @@ class Api {
     return FileInfo(jsonDecode(text));
   }
 
-  Future<Uint8List> bytes(int file) async {
+  Future<Uint8List> bytes(int file, [String part = '?view']) async {
     final out = BytesBuilder(copy: false);
-    await (await _open('GET', '/api/files/$file?view')).forEach(out.add);
+    await (await _open('GET', '/api/files/$file$part')).forEach(out.add);
     return out.takeBytes();
   }
 

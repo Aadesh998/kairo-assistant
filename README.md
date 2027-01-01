@@ -220,6 +220,12 @@ To connect the phone:
 
 **Files from the laptop** appear in the phone app, in their chat and on the Activity page. Nothing is downloaded until you tap a file; then it is saved to the phone's Downloads. Ask Kairo in a chat, press **Send to phone** on the desktop Activity page, or run `kairo send <file>`.
 
+**Preview:** click a file in a chat to see it in a panel next to the chat (over it on the phone): pictures, PDFs, and the first 100 KB of text, code and Markdown. Other types open in their own app.
+
+**Pin** keeps a chat at the top of the menu. **Suggestions:** after an answer Claude may guess your next request; tap it (or press Tab) to put it in the message box. Codex has none.
+
+**Questions** that need your OK start with a plain sentence by Kairo, followed by the exact command.
+
 **Clean-up:** once a day Kairo deletes everything in `~/.kairo/files` that is older than 30 days. The Activity page still lists those files, as "no longer kept". Files you downloaded to the phone stay.
 
 **Telegram** is off: Kairo neither sends to it nor reads from it. To use it as well, turn on **Use Telegram too** in Settings (the gear at the bottom of the menu). Files over 50 MB only go to the app.

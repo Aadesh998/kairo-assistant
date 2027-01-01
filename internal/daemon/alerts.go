@@ -14,6 +14,7 @@ import (
 type question struct {
 	ID       string `json:"id"`
 	Session  string `json:"session"`
+	About    string `json:"about"`
 	Question string `json:"question"`
 }
 
@@ -46,7 +47,7 @@ func streamAlerts(ctx context.Context, a *app.App) http.HandlerFunc {
 			}
 			questions := []question{}
 			for _, q := range a.Approvals.Waiting() {
-				questions = append(questions, question{q.ID, q.Session, q.Question})
+				questions = append(questions, question{q.ID, q.Session, q.About, q.Question})
 			}
 			line := map[string]any{"last": last, "alerts": alerts, "approvals": questions}
 			var plan string

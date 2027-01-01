@@ -18,10 +18,19 @@ const (
 type Request struct {
 	ID       string
 	Action   string
-	Question string
+	About    string // in plain words, written by the engine
+	Question string // exactly what will happen
 	Reason   string
 	Session  string
 	Wait     time.Duration
+}
+
+// Text is the whole question, for places that show one text.
+func (r Request) Text() string {
+	if r.About == "" {
+		return r.Question
+	}
+	return r.About + "\n\n" + r.Question
 }
 
 // Broker never asks by voice: listening would grab the mic (and switch

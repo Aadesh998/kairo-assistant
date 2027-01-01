@@ -81,6 +81,7 @@ class FakeApi implements Api {
         {'id': 5, 'kind': 'fact', 'text': 'Aadesh works at imagine.bo.'},
       ];
     }
+    if (path == '/api/files/1/preview') return {'text': '# Bill\nPaid', 'cut': true};
     if (path == '/api/commands') {
       return {
         'can': [
@@ -108,7 +109,7 @@ class FakeApi implements Api {
           },
         ],
         'jobs': [
-          {'id': 10, 'at': '2027-01-01T06:32:30Z', 'session': 's1', 'text': 'Monitor the Claude session.'},
+          {'id': 10, 'at': '2027-01-01T06:32:30Z', 'session': 's1', 'title': 'Watch the training build', 'text': 'Monitor the Claude session.'},
         ],
         'commands': [
           {'at': '2027-01-01T04:20:00Z', 'session': 's3', 'text': 'zip -r files.zip ~/Files', 'status': 'running'},
@@ -157,10 +158,10 @@ class FakeApi implements Api {
       'owner': 'Aadesh Kumar',
       'sessions': [
         for (final id in ['voice', 'routine', 'telegram']) {'id': id, 'title': id, 'engine': 'auto', 'updated': '2026-12-31T10:00:00Z', 'running': false},
-        for (var i = 0; i < 10; i++) {'id': 's$i', 'title': 'Session $i', 'engine': 'auto', 'updated': '2026-12-31T10:00:00Z', 'running': i == 3},
+        for (var i = 0; i < 10; i++) {'id': 's$i', 'title': 'Session $i', 'engine': 'auto', 'updated': '2026-12-31T10:00:00Z', 'running': i == 3, 'pinned': i == 5, 'suggestion': i == 1 ? 'Show me the report' : ''},
       ],
       'approvals': [
-        if (asking) {'id': 'a1', 'session': 's3', 'question': 'May I run this?\nzip -r files.zip ~/Files', 'reason': ''},
+        if (asking) {'id': 'a1', 'session': 's3', 'about': 'Pack your files into one. This changes nothing else.', 'question': 'May I run this?\nzip -r files.zip ~/Files', 'reason': ''},
       ],
     };
   }
@@ -197,6 +198,7 @@ void main() {
       );
       await tester.pump();
       expect(find.textContaining(', Aadesh'), findsOneWidget);
+      expect(find.text('Pack your files into one. This changes nothing else.'), findsOneWidget);
       expect(find.text('zip -r files.zip ~/Files'), findsOneWidget);
 
       Future<void> openChat(String title) async {
@@ -220,7 +222,24 @@ void main() {
       expect(find.text('list dir…'), findsOneWidget);
       expect(find.text('Done, see a.txt', findRichText: true), findsOneWidget);
 
-      expect(find.text('bill.pdf, 2.0 MB'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'half a thought');
+      await tester.ensureVisible(find.text('bill.pdf, 2.0 MB'));
+      await tester.pump();
+      await tester.tap(find.text('bill.pdf, 2.0 MB'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('Paid'), findsOneWidget);
+      expect(find.textContaining('only the beginning'), findsOneWidget);
+      if (name == 'desktop') expect(tester.getTopLeft(find.byTooltip('Close preview')).dx, greaterThan(tester.getTopRight(find.byType(TextField)).dx));
+      await tester.binding.handlePopRoute(); // the phone's back button closes the file first
+      await tester.pump();
+      expect(find.byTooltip('Close preview'), findsNothing);
+      expect(model.openId, 's3');
+      expect(find.text('half a thought'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pump();
+      await tester.ensureVisible(find.byTooltip('Perfect'));
+      await tester.pump();
       await tester.tap(find.byTooltip('Perfect'));
       await tester.pump();
       await tester.pump();
@@ -242,7 +261,7 @@ void main() {
       await tester.tap(find.text('Allow'));
       await tester.pump();
       await tester.pump();
-      expect(find.text('May I run this?'), findsNothing);
+      expect(find.textContaining('Pack your files'), findsNothing);
 
       final input = find.byType(TextField);
       await tester.enterText(input, 'Now zip them');
@@ -301,12 +320,16 @@ void main() {
       await openChat('Activity');
       await tester.pump();
       expect(find.textContaining('Phone to laptop, 2.0 MB'), findsOneWidget);
-      expect(find.textContaining('in Session 1', findRichText: true), findsOneWidget);
+      expect(find.textContaining('in Session 1', findRichText: true), findsNWidgets(2)); // a job and a command
       expect(find.textContaining('no longer kept', findRichText: true), findsOneWidget);
       expect(find.byTooltip('Open bill.pdf'), findsOneWidget);
       expect(find.byTooltip('Open report.png'), findsNothing);
       api.sent.clear();
-      await press(find.text('Cancel'));
+      expect(find.text('Monitor the Claude session.'), findsNothing); // only after a tap
+      await press(find.text('Watch the training build'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Monitor the Claude session.'), findsOneWidget);
+      await press(find.text('Cancel job'));
       expect(api.sent, ['DELETE /api/jobs/10 null']);
       await press(find.text('See all commands'));
       expect(find.text('Run command'), findsOneWidget);
@@ -337,6 +360,15 @@ void main() {
       await press(find.text('Save'));
       expect(api.sent, ['DELETE /api/memories/4 null', 'PATCH /api/memories/4 {text: Be brief.}']);
       await openChat('Session 3');
+      await openChat('Session 1');
+      await press(find.byTooltip('Use this suggestion'));
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Show me the report');
+      expect(find.byTooltip('Use this suggestion'), findsNothing);
+      await openChat('Session 3');
+      api.sent.clear();
+      await press(find.byTooltip('Pin chat').last);
+      expect(api.sent, ['PATCH /api/sessions/s3 {pinned: true}']);
+      expect(find.text('Pinned'), name == 'phone' ? findsNothing : findsOneWidget); // the phone's menu is closed
       await tester.longPress(find.byTooltip('Rename chat').last);
       await tester.pump(const Duration(seconds: 2));
       model.dispose();

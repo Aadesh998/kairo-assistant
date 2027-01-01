@@ -70,6 +70,7 @@ type turn struct {
 	screen  bool
 	actions []string
 	auto    []string
+	suggest chan string
 	done    []string // finished tool calls, for the engine that takes over
 }
 
@@ -122,12 +123,16 @@ func (a *Agent) Run(ctx context.Context, in Input) (string, []string) {
 	// The event comes last, so the apps load the message with everything on it.
 	asked := a.Store.AddMessage(sess.ID, "user", in.Text)
 	a.Store.SetMessageReason(asked, in.Reason)
+	a.Store.Suggest(sess.ID, "", asked)
 	for _, id := range in.Files {
 		a.Store.AttachFile(id, sess.ID, asked)
 	}
 	a.event(chat.Event{Kind: "message", Session: sess.ID})
 	ctx = tools.WithSession(ctx, sess.ID)
 	t := &turn{session: sess.ID}
+	if in.Origin == "app" {
+		t.suggest = make(chan string, 1)
+	}
 	reply := a.think(ctx, in, &sess, asked, t)
 	answered := a.Store.AddMessage(sess.ID, "assistant", reply)
 	a.Store.SetMessageActions(answered, t.actions)
@@ -141,6 +146,16 @@ func (a *Agent) Run(ctx context.Context, in Input) (string, []string) {
 	}
 	a.Store.SaveEngineState(sess)
 	a.Store.Log("reply", reply)
+	if t.suggest != nil {
+		go func() {
+			select {
+			case text := <-t.suggest:
+				a.Store.Suggest(sess.ID, text, answered)
+				a.event(chat.Event{Kind: "status", Session: sess.ID})
+			case <-time.After(30 * time.Second): // most turns have none
+			}
+		}()
+	}
 	a.mu.Lock()
 	a.last, a.reply = t.actions, answered
 	a.mu.Unlock()
@@ -213,11 +228,24 @@ func (a *Agent) ask(ctx context.Context, engine string, in Input, sess *store.Se
 			return llm.Result{}, err
 		}
 		defer closeTools()
+		var suggest func(string)
+		if t.suggest != nil {
+			suggest = func(text string) {
+				if text = strings.Join(strings.Fields(text), " "); text == "" || len(text) > 300 {
+					return
+				}
+				select {
+				case t.suggest <- text:
+				default:
+				}
+			}
+		}
 		return a.LLM.Run(ctx, engine, llm.Turn{
-			Resume: *id,
-			System: a.stablePrompt(),
-			Prompt: a.volatilePrompt(in) + a.missed(sess.ID, *seen, asked) + unfinished(t) + "\n<request>\n" + in.Text + attached(a.files(in.Files)) + "\n</request>",
-			Socket: socket,
+			Suggest: suggest,
+			Resume:  *id,
+			System:  a.stablePrompt(),
+			Prompt:  a.volatilePrompt(in) + a.missed(sess.ID, *seen, asked) + unfinished(t) + "\n<request>\n" + in.Text + attached(a.files(in.Files)) + "\n</request>",
+			Socket:  socket,
 		})
 	}
 	res, err := send()
@@ -386,6 +414,9 @@ func title(text string) string {
 }
 
 func (a *Agent) runTool(ctx context.Context, in Input, name string, input map[string]any, t *turn) mcp.Result {
+	about, _ := input[tools.Why].(string)
+	about = strings.Join(strings.Fields(about), " ") // one line, so it cannot pass itself off as the question
+	delete(input, tools.Why)
 	detail := describe(name, input)
 	fail := func(text string) mcp.Result { return mcp.Result{Text: text, IsError: true} }
 	tool, ok := a.Tools.Get(name)
@@ -415,10 +446,10 @@ func (a *Agent) runTool(ctx context.Context, in Input, name string, input map[st
 			t.auto = append(t.auto, fmt.Sprintf("%s (learned from your approvals, score %.2f)", detail, score))
 		} else {
 			ask := question(name, input)
-			if len(ask) > maxQuestion {
+			if len(ask)+len(about) > maxQuestion {
 				return fail("This is too long for the owner to check in one message. Split it into smaller steps or shorten it.")
 			}
-			answer := a.Approvals.Ask(ctx, approval.Request{Action: action, Question: ask, Reason: in.Reason, Session: t.session})
+			answer := a.Approvals.Ask(ctx, approval.Request{Action: action, About: about, Question: ask, Reason: in.Reason, Session: t.session})
 			if answer != approval.Yes {
 				if answer == approval.No {
 					a.Learner.Reward(action, -1, "denied")
@@ -439,7 +470,11 @@ func (a *Agent) runTool(ctx context.Context, in Input, name string, input map[st
 			return fail("stopped")
 		}
 	}
-	a.step(t.session, stepLabel(name, input))
+	label := stepLabel(name, input)
+	if about != "" {
+		label = about + "\n" + label
+	}
+	a.step(t.session, label)
 	command := a.command(t.session, name, input, "running")
 	res, err := tool.Run(ctx, input)
 	if command != 0 {

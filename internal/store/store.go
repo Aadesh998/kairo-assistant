@@ -36,9 +36,11 @@ func Open() (*Store, error) {
 	}
 	for _, column := range []string{
 		"tasks ADD COLUMN source", "tasks ADD COLUMN done_at",
-		"scheduled ADD COLUMN session", // the chat it was asked in
-		"messages ADD COLUMN reason",   // set when Kairo started the request itself
-		"messages ADD COLUMN actions",  // what Kairo did for a reply, as JSON
+		"sessions ADD COLUMN suggestion", // what the owner may ask next
+		"sessions ADD COLUMN pinned",     // 1 when the owner pinned the chat
+		"scheduled ADD COLUMN session",   // the chat it was asked in
+		"messages ADD COLUMN reason",     // set when Kairo started the request itself
+		"messages ADD COLUMN actions",    // what Kairo did for a reply, as JSON
 	} {
 		if _, err := db.Exec(`ALTER TABLE ` + column + ` TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return nil, err

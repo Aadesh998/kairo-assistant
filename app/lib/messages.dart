@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,9 +25,9 @@ String readable(String text) {
 
 /// A request. Long ones are folded; [by] names one that Kairo wrote itself.
 class UserMessage extends StatefulWidget {
-  const UserMessage(this.message, {super.key, required this.api, this.by});
+  const UserMessage(this.message, {super.key, required this.model, this.by});
   final Message message;
-  final Api api;
+  final Model model;
   final String? by;
   @override
   State<UserMessage> createState() => _UserMessageState();
@@ -65,7 +63,7 @@ class _UserMessageState extends State<UserMessage> {
                   style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: colors.primary),
                 ),
               ),
-            if (widget.message.files.isNotEmpty) Files(widget.message.files, api: widget.api),
+            if (widget.message.files.isNotEmpty) Files(widget.message.files, model: widget.model),
             if (text.isNotEmpty)
               Text(
                 text,
@@ -96,7 +94,7 @@ class Formatted extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final body = TextStyle(fontFamily: small ? null : serif, fontSize: small ? 15 : 16.5, height: 1.6, color: colors.onSurface);
-    final code = TextStyle(fontFamily: 'monospace', fontSize: 13.5, height: 1.5, color: colors.onSurface);
+    final code = mono.copyWith(color: colors.onSurface);
     TextStyle heading(double size) => body.copyWith(fontSize: size, height: 1.35, fontWeight: FontWeight.w600);
     return MarkdownBody(
       data: text,
@@ -256,7 +254,7 @@ class _ReplyState extends State<Reply> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Formatted(m.text),
-          if (m.files.isNotEmpty) Files(m.files, api: widget.model.api),
+          if (m.files.isNotEmpty) Files(m.files, model: widget.model),
           Transform.translate(
             offset: const Offset(-10, 0), // lines the first icon up with the text
             child: Row(
@@ -295,9 +293,9 @@ String fileSize(int bytes) => bytes < 1 << 20 ? '${(bytes / 1024).ceil()} KB' : 
 
 /// The files on a message: pictures are shown, the rest open on tap.
 class Files extends StatelessWidget {
-  const Files(this.files, {super.key, required this.api});
+  const Files(this.files, {super.key, required this.model});
   final List<FileInfo> files;
-  final Api api;
+  final Model model;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -310,12 +308,12 @@ class Files extends StatelessWidget {
           if (f.kind == 'image' && f.size < 20 << 20 && !f.gone)
             Semantics(
               button: true,
-              label: 'Open ${f.name}',
+              label: 'Show ${f.name}',
               child: InkWell(
-                onTap: () => attempt(() => openFile(api, f)),
+                onTap: () => model.look(f),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(10),
-                  child: _Picture(f, api: api),
+                  child: _Picture(f, api: model.api),
                 ),
               ),
             )
@@ -323,8 +321,8 @@ class Files extends StatelessWidget {
             ActionChip(
               avatar: Icon(fileIcon(f.kind), size: 16),
               label: Text('${f.name}, ${f.gone ? 'no longer kept' : fileSize(f.size)}', overflow: TextOverflow.ellipsis),
-              tooltip: Platform.isAndroid ? 'Download' : 'Open',
-              onPressed: f.gone ? null : () => attempt(() => openFile(api, f)),
+              tooltip: 'Show ${f.name}',
+              onPressed: f.gone ? null : () => model.look(f),
             ),
       ],
     ),

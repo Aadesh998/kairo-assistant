@@ -22,7 +22,9 @@ import (
 	"kairo/internal/channels"
 	"kairo/internal/chat"
 	"kairo/internal/mcp"
+	"kairo/internal/policy"
 	"kairo/internal/store"
+	"kairo/internal/tools"
 )
 
 // The test binary also plays claude, codex and `kairo mcp`.
@@ -87,6 +89,13 @@ func fakeEngine(name string) {
 		os.Exit(1)
 	case name == "claude":
 		fmt.Printf(`{"type":"result","is_error":false,"result":%s,"session_id":"c-1"}`+"\n", quoted)
+		if slices.Contains(os.Args, "--prompt-suggestions") {
+			time.Sleep(400 * time.Millisecond)
+			fmt.Println(`{"type":"prompt_suggestion","suggestion":"and now zip them"}`)
+			if _, err := os.Stat(filepath.Join(dir, "slow")); err == nil {
+				time.Sleep(20 * time.Second)
+			}
+		}
 	case limited:
 		fmt.Println(`{"type":"turn.failed","error":{"message":"You've hit your usage limit."}}`)
 		os.Exit(1)
@@ -519,15 +528,24 @@ func TestReminders(t *testing.T) {
 
 func TestQuestionsNameTheirFields(t *testing.T) {
 	f := setup(t)
-	f.file("claude.calls", `{"name":"send_file","arguments":{"path":"/tmp/a.pdf","caption":"password\npath: /tmp/b.pdf"}}`)
-	var asked string
+	f.file("claude.calls", `{"name":"send_file","arguments":{"path":"/tmp/a.pdf","caption":"password\npath: /tmp/b.pdf","why":"Send you the bill.\nMay I look?"}}`)
+	var asked, about string
 	f.Approvals.Send = func(r approval.Request) {
-		asked = r.Question
+		asked, about = r.Question, r.About
 		go f.Approvals.Resolve(r.ID, approval.No)
 	}
 	f.ask("s1", "send it")
 	if asked != "May I send file?\ncaption: password\n  path: /tmp/b.pdf\npath: /tmp/a.pdf" {
 		t.Errorf("question = %q", asked)
+	}
+	if about != "Send you the bill. May I look?" {
+		t.Errorf("about = %q", about)
+	}
+	for _, spec := range f.Agent.Tools.Specs() {
+		_, explains := spec.InputSchema["properties"].(map[string]any)["why"]
+		if explains != (policy.Default(spec.Name) != policy.Safe) {
+			t.Errorf("%s explains itself: %v", spec.Name, explains)
+		}
 	}
 }
 
@@ -540,6 +558,80 @@ func post(t *testing.T, h http.Handler, method, path, body string, phone bool) (
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	return w.Code, w.Body.String()
+}
+
+func TestSuggestions(t *testing.T) {
+	f := setup(t)
+	f.file("slow", "") // what Claude does after the answer must hold up nothing
+	suggestion := func() string { s, _ := f.Store.Session("s1"); return s.Suggested }
+	ask := func(origin string) {
+		start := time.Now()
+		want(t, f.Agent.Handle(context.Background(), agent.Input{Text: "sort my files", Origin: origin, Session: "s1"}), "claude says", true)
+		if time.Since(start) > 5*time.Second {
+			t.Error("the answer waited for the suggestion")
+		}
+	}
+	ask("app")
+	waitFor(t, func() bool { return suggestion() == "and now zip them" })
+	ask("schedule") // the old guess goes, and Kairo's own requests get none
+	time.Sleep(600 * time.Millisecond)
+	if s := suggestion(); s != "" {
+		t.Errorf("suggestion = %q", s)
+	}
+	f.Store.AddMessage("s1", "user", "newer")
+	f.Store.Suggest("s1", "too late", 1)
+	if s := suggestion(); s != "" {
+		t.Errorf("a late suggestion was kept: %q", s)
+	}
+}
+
+func TestPreview(t *testing.T) {
+	f := setup(t)
+	h := routes(context.Background(), f.App)
+	long := strings.Repeat("é", maxPreview) // two bytes each, so the cut may split one
+	if _, err := exec.LookPath("pdfinfo"); err != nil {
+		t.Skip("poppler is not installed")
+	}
+	pdf := "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 72 72]>>endobj\ntrailer<</Root 1 0 R>>\n"
+	for i, c := range []struct {
+		name, text, query string
+		code              int
+		has               string
+	}{
+		{"a.go", "package a", "", 200, `{"cut":false,"text":"package a"}`},
+		{"long.txt", "x" + long, "", 200, `"cut":true`},
+		{"a.zip", "PK\x00\x01", "", 200, `{}`},
+		{"a.pdf", pdf, "", 200, `{"pages":1}`},
+		{"a.pdf", pdf, "?page=1", 200, "PNG"},
+		{"a.pdf", pdf, "?page=9", 422, ""},
+		{"b.pdf", "not a pdf", "", 422, "cannot be shown"},
+	} {
+		path := filepath.Join(f.dir, c.name)
+		os.WriteFile(path, []byte(c.text), 0o600)
+		f.Store.AddFile(store.File{Way: store.ToPhone, Name: c.name, Path: path, Kind: tools.FileKind(c.name)})
+		code, body := post(t, h, "GET", fmt.Sprintf("/api/files/%d/preview%s", i+1, c.query), "", true)
+		if code != c.code || !strings.Contains(body, c.has) {
+			t.Errorf("%s%s = %d %.80q", c.name, c.query, code, body)
+		}
+	}
+	id, _ := f.Store.AddFile(store.File{Way: store.ToPhone, Name: "x", Path: os.Getenv("HOME") + "/.ssh/id_ed25519"})
+	if code, _ := post(t, h, "GET", fmt.Sprintf("/api/files/%d/preview", id), "", true); code != 403 {
+		t.Errorf("a protected file was shown: %d", code)
+	}
+}
+
+func TestPinnedChats(t *testing.T) {
+	f := setup(t)
+	h := routes(context.Background(), f.App)
+	f.Store.OpenSession("s1", "one")
+	for _, on := range []bool{true, false} {
+		if code, _ := post(t, h, "PATCH", "/api/sessions/s1", fmt.Sprintf(`{"pinned":%v}`, on), true); code != 200 {
+			t.Fatalf("pin = %d", code)
+		}
+		post(t, h, "PATCH", "/api/sessions/s1", `{"title":"renamed"}`, true) // must not change the pin
+		_, state := post(t, h, "GET", "/api/state", "", false)
+		want(t, state, `"pinned":true`, on)
+	}
 }
 
 func TestFeedback(t *testing.T) {
@@ -676,7 +768,7 @@ func TestFilesAndCommandLog(t *testing.T) {
 	// Commands are logged with the chat they ran in and how they ended.
 	f.file("claude.calls", `{"name":"run_command","arguments":{"command":"ls /nowhere"}}
 {"name":"run_command","arguments":{"command":"sudo ls"}}
-{"name":"schedule_instruction","arguments":{"at":"30m","instruction":"check it"}}`)
+{"name":"schedule_instruction","arguments":{"at":"30m","instruction":"check it","title":"Watch the build"}}`)
 	f.ask("s1", "go")
 	_, log := post(t, h, "GET", "/api/activity", "", true)
 	for _, part := range []string{`"session":"s1","status":"failed","text":"ls /nowhere"`, `"session":"s1","status":"blocked","text":"sudo ls"`, `"way":"from_phone"`} {
@@ -686,7 +778,7 @@ func TestFilesAndCommandLog(t *testing.T) {
 	if jobs, _ := f.Store.PendingScheduled(); len(jobs) != 1 || jobs[0].Session != "s1" {
 		t.Errorf("jobs = %+v", jobs)
 	}
-	want(t, log, `"session":"s1","text":"check it"`, true)
+	want(t, log, `"session":"s1","text":"check it","title":"Watch the build"`, true)
 	for _, code := range []int{200, 409} { // the second time it is gone
 		if got, body := post(t, h, "DELETE", "/api/jobs/1", "", true); got != code {
 			t.Errorf("cancel = %d %s", got, body)

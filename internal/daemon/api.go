@@ -11,6 +11,7 @@ import (
 	"kairo/internal/agent"
 	"kairo/internal/app"
 	"kairo/internal/approval"
+	"kairo/internal/chat"
 	"kairo/internal/llm"
 	"kairo/internal/store"
 )
@@ -31,7 +32,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 func sessionJSON(a *app.App, s store.Session) map[string]any {
-	return map[string]any{"id": s.ID, "title": s.Title, "engine": s.Engine, "updated": s.UpdatedAt, "running": a.Agent.Running(s.ID)}
+	return map[string]any{"id": s.ID, "title": s.Title, "engine": s.Engine, "updated": s.UpdatedAt, "running": a.Agent.Running(s.ID), "pinned": s.Pinned, "suggestion": s.Suggested}
 }
 
 // addSessionRoutes is what the desktop and phone apps use.
@@ -55,7 +56,7 @@ func addSessionRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 		}
 		approvals := []any{}
 		for _, q := range a.Approvals.Waiting() {
-			approvals = append(approvals, map[string]any{"id": q.ID, "session": q.Session, "question": q.Question, "reason": q.Reason})
+			approvals = append(approvals, map[string]any{"id": q.ID, "session": q.Session, "about": q.About, "question": q.Question, "reason": q.Reason})
 		}
 		owner := a.Config.Owner
 		if owner == "Your Name" { // the default config
@@ -81,6 +82,7 @@ func addSessionRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 		var in struct {
 			Title  string `json:"title"`
 			Engine string `json:"engine"`
+			Pinned *bool  `json:"pinned"`
 		}
 		if !ok || !readJSON(w, r, &in) {
 			return
@@ -96,6 +98,10 @@ func addSessionRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 		if title := strings.TrimSpace(in.Title); title != "" {
 			a.Store.SetSessionTitle(s.ID, title)
 		}
+		if in.Pinned != nil {
+			a.Store.PinSession(s.ID, *in.Pinned)
+		}
+		a.Events.Publish(chat.Event{Kind: "status", Session: s.ID}) // the other devices show it too
 		s, _ = a.Store.Session(s.ID)
 		writeJSON(w, sessionJSON(a, s))
 	})

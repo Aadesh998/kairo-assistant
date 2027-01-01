@@ -1,10 +1,12 @@
 package daemon
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"kairo/internal/app"
 	"kairo/internal/chat"
@@ -34,6 +37,9 @@ type Command struct {
 
 // Terminal is filled by the cmd package, which knows them.
 var Terminal = []Command{}
+
+// maxPreview is how much of a text file the apps show.
+const maxPreview = 100 << 10
 
 const maxUpload = 2 << 30
 
@@ -115,21 +121,74 @@ func addFileRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 		changed()
 		writeJSON(w, fileJSON(f, r))
 	})
-	mux.HandleFunc("GET /api/files/{id}", func(w http.ResponseWriter, r *http.Request) {
+	// open finds a listed file, or answers why it cannot be shown.
+	open := func(w http.ResponseWriter, r *http.Request) (f store.File, data *os.File, ok bool) {
 		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		f, err := a.Store.File(id)
 		if err != nil || f.ID == 0 {
 			http.Error(w, "no such file", http.StatusNotFound)
-			return
+			return f, nil, false
 		}
 		// The file may have been swapped for a protected one since.
 		if level, _ := policy.Check("send_file", map[string]any{"path": f.Path}); level == policy.Never {
 			http.Error(w, "this file is protected", http.StatusForbidden)
-			return
+			return f, nil, false
 		}
-		data, err := os.Open(f.Path)
+		data, err = os.Open(f.Path)
 		if err != nil {
 			http.Error(w, "Kairo no longer has this file. It deletes files after 30 days.", http.StatusGone)
+			return f, nil, false
+		}
+		return f, data, true
+	}
+	mux.HandleFunc("GET /api/files/{id}/preview", func(w http.ResponseWriter, r *http.Request) {
+		f, data, ok := open(w, r)
+		if !ok {
+			return
+		}
+		defer data.Close()
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		if f.Kind == "pdf" {
+			if page, _ := strconv.ParseInt(r.URL.Query().Get("page"), 10, 64); page > 0 {
+				image, err := tools.PDFPage(ctx, f.Path, page)
+				if err != nil {
+					http.Error(w, "This page cannot be shown.", http.StatusUnprocessableEntity)
+					return
+				}
+				w.Header().Set("Content-Type", "image/png")
+				w.Write(image)
+				return
+			}
+			pages, err := tools.PDFPages(ctx, f.Path)
+			if err != nil {
+				http.Error(w, "This PDF cannot be shown here. It may be locked or damaged.", http.StatusUnprocessableEntity)
+				return
+			}
+			writeJSON(w, map[string]any{"pages": pages})
+			return
+		}
+		start, err := io.ReadAll(io.LimitReader(data, maxPreview+1))
+		if err != nil {
+			http.Error(w, "Could not read the file.", http.StatusInternalServerError)
+			return
+		}
+		cut := len(start) > maxPreview
+		if cut {
+			start = start[:maxPreview]
+			for i := 0; i < utf8.UTFMax && !utf8.Valid(start); i++ { // the cut may split a letter
+				start = start[:len(start)-1]
+			}
+		}
+		out := map[string]any{}
+		if utf8.Valid(start) && !bytes.ContainsRune(start, 0) {
+			out["text"], out["cut"] = string(start), cut
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("GET /api/files/{id}", func(w http.ResponseWriter, r *http.Request) {
+		f, data, ok := open(w, r)
+		if !ok {
 			return
 		}
 		defer data.Close()
@@ -181,11 +240,11 @@ func addFileRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 		jobs := []any{}
 		waiting, _ := a.Store.PendingScheduled()
 		for _, j := range waiting {
-			text := j.Payload
+			title := j.Title
 			if j.Kind == "join" {
-				text = "Join " + cmp.Or(j.Title, j.Payload)
+				title = "Join " + cmp.Or(j.Title, "a meeting")
 			}
-			jobs = append(jobs, map[string]any{"id": j.ID, "at": j.RunAt, "text": text, "session": j.Session})
+			jobs = append(jobs, map[string]any{"id": j.ID, "at": j.RunAt, "title": title, "text": j.Payload, "session": j.Session})
 		}
 		writeJSON(w, map[string]any{"files": files, "commands": commands, "jobs": jobs})
 	})

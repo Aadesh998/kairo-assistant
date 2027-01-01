@@ -9,6 +9,7 @@ import 'device.dart';
 import 'main.dart';
 import 'messages.dart';
 import 'model.dart';
+import 'preview.dart';
 import 'sidebar.dart';
 import 'theme.dart';
 import 'today.dart';
@@ -49,7 +50,10 @@ class _HomeState extends State<Home> {
     builder: (context, _) {
       final wide = MediaQuery.sizeOf(context).width >= 760;
       final open = model.open;
-      final page = SafeArea(
+      final file = model.preview;
+      final width = MediaQuery.sizeOf(context).width, beside = width >= 1100;
+      final panel = file == null ? null : Preview(file, key: ValueKey(file.id), model: model);
+      final chat = SafeArea(
         child: Column(
           children: [
             _Header(model: model, onMenu: wide ? null : () => scaffold.currentState?.openDrawer()),
@@ -73,6 +77,7 @@ class _HomeState extends State<Home> {
                     Composer(
                       key: ValueKey('composer ${model.openId}'),
                       hint: 'Reply to ${model.name}…',
+                      suggestion: open?.running ?? true ? '' : open!.suggestion,
                       onListen: () => listen(model.api),
                       engine: open?.engine ?? 'auto',
                       onEngine: (e) => attempt(() => model.change(model.openId!, engine: e)),
@@ -86,12 +91,26 @@ class _HomeState extends State<Home> {
           ],
         ),
       );
+      // Over the chat on a small screen: the chat stays, with what was being typed.
+      final page = Row(
+        children: [
+          Expanded(
+            child: Stack(
+              children: [
+                ExcludeFocus(excluding: panel != null && !beside, child: chat),
+                if (panel != null && !beside) Positioned.fill(child: BlockSemantics(child: panel)),
+              ],
+            ),
+          ),
+          if (panel != null && beside) ...[const VerticalDivider(width: 1), SizedBox(width: (width - 268) * .45, child: panel)],
+        ],
+      );
       return AnnotatedRegion(
         value: Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
         child: PopScope(
-          canPop: model.openId == null && model.page == null,
+          canPop: model.openId == null && model.page == null && file == null,
           onPopInvokedWithResult: (popped, _) {
-            if (!popped) model.show(null);
+            if (!popped) file == null ? model.show(null) : model.look(null);
           },
           child: Scaffold(
             key: scaffold,
@@ -164,6 +183,7 @@ class _Header extends StatelessWidget {
                 ),
               ),
             ),
+          if (s != null) PinButton(model, s),
           const SizedBox(width: 12),
         ],
       ),
@@ -253,7 +273,7 @@ class _Conversation extends StatelessWidget {
               width: double.infinity,
               child: switch (items[at]) {
                 List<Message> steps => Steps(steps, working: running && i == 0),
-                final Message m when m.role == 'user' => UserMessage(m, api: model.api, by: m.reason.isEmpty ? _scheduled[model.openId] : m.reason),
+                final Message m when m.role == 'user' => UserMessage(m, model: model, by: m.reason.isEmpty ? _scheduled[model.openId] : m.reason),
                 final Message m => Reply(m, model: model),
                 _ => const SizedBox(),
               },
@@ -329,7 +349,7 @@ class _DetailState extends State<_Detail> {
         padding: const EdgeInsets.all(12),
         child: SelectionArea(
           child: plain
-              ? Text(widget.text, style: TextStyle(fontFamily: widget.code ? 'monospace' : null, fontSize: 13.5, height: 1.5))
+              ? Text(widget.text, style: TextStyle(fontSize: 13.5, height: 1.5).merge(widget.code ? mono : null))
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -374,13 +394,26 @@ class _Question extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(asks, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-          if (a.reason.isNotEmpty) Text(a.reason, style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
+          if (a.about.isNotEmpty)
+            Text(
+              'Kairo wants your OK',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: colors.tertiary),
+            ),
+          Text(a.about.isEmpty ? asks : a.about, style: const TextStyle(fontSize: 15.5, height: 1.45, fontWeight: FontWeight.w600)),
+          if (a.reason.isNotEmpty) Text(a.reason[0].toUpperCase() + a.reason.substring(1), style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
+          if (a.about.isNotEmpty && detail.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                asks == 'May I run this?' ? 'The exact command, for technical readers' : asks,
+                style: TextStyle(fontSize: 12.5, color: colors.onSurfaceVariant),
+              ),
+            ),
           if (detail.isNotEmpty)
             Container(
               width: double.infinity,
-              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .4),
-              margin: const EdgeInsets.only(top: 10),
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * (a.about.isEmpty ? .4 : .22)),
+              margin: EdgeInsets.only(top: a.about.isEmpty ? 10 : 6),
               decoration: BoxDecoration(color: colors.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
               child: _Detail(detail, code: asks == 'May I run this?'),
             ),

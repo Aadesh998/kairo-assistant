@@ -14,6 +14,8 @@ type Session struct {
 	Title     string
 	Engine    string // auto, claude or codex
 	UpdatedAt time.Time
+	Pinned    bool
+	Suggested string // what the owner may ask next
 
 	// The engines' own session ids, and the last message each has seen.
 	ClaudeID   string
@@ -22,7 +24,7 @@ type Session struct {
 	CodexSeen  int64
 }
 
-const sessionColumns = `id, title, engine, updated_at, claude_id, claude_seen, codex_id, codex_seen`
+const sessionColumns = `id, title, engine, updated_at, claude_id, claude_seen, codex_id, codex_seen, pinned, suggestion`
 
 func NewSessionID() string {
 	b := make([]byte, 8)
@@ -61,14 +63,31 @@ func (s *Store) Sessions() ([]Session, error) {
 
 func scanSession(row interface{ Scan(...any) error }) (Session, error) {
 	var one Session
-	var at string
-	err := row.Scan(&one.ID, &one.Title, &one.Engine, &at, &one.ClaudeID, &one.ClaudeSeen, &one.CodexID, &one.CodexSeen)
+	var at, pinned string
+	err := row.Scan(&one.ID, &one.Title, &one.Engine, &at, &one.ClaudeID, &one.ClaudeSeen, &one.CodexID, &one.CodexSeen, &pinned, &one.Suggested)
+	one.Pinned = pinned != ""
 	one.UpdatedAt = parseTime(at)
 	return one, err
 }
 
 func (s *Store) SetSessionTitle(id, title string) error {
 	_, err := s.db.Exec(`UPDATE sessions SET title = ? WHERE id = ?`, title, id)
+	return err
+}
+
+// Suggest sets the suggested next request, unless the chat went on after the
+// message it belongs to. An empty text removes it.
+func (s *Store) Suggest(id, text string, after int64) error {
+	_, err := s.db.Exec(`UPDATE sessions SET suggestion = ? WHERE id = ? AND ? = (SELECT MAX(id) FROM messages WHERE thread = ?)`, text, id, after, id)
+	return err
+}
+
+func (s *Store) PinSession(id string, on bool) error {
+	pinned := ""
+	if on {
+		pinned = "1"
+	}
+	_, err := s.db.Exec(`UPDATE sessions SET pinned = ? WHERE id = ?`, pinned, id)
 	return err
 }
 

@@ -3,16 +3,22 @@ package tools
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
 	"kairo/internal/calendar"
 	"kairo/internal/config"
 	"kairo/internal/mcp"
+	"kairo/internal/policy"
 	"kairo/internal/skills"
 	"kairo/internal/store"
 )
+
+// Why is the extra argument in which Kairo explains an action to the owner.
+const Why = "why"
 
 type Result struct {
 	Text   string
@@ -111,9 +117,15 @@ func (r *Registry) Specs() []mcp.Tool {
 	var specs []mcp.Tool
 	for _, name := range r.order {
 		t := r.tools[name]
-		schema := map[string]any{"type": "object", "properties": t.Params}
-		if len(t.Required) > 0 {
-			schema["required"] = t.Required
+		params, required := t.Params, t.Required
+		if policy.Default(name) != policy.Safe {
+			params = maps.Clone(params)
+			params[Why] = prop("string", "What this does and why, for the owner, who decides on it and does not read code. One or two short sentences in plain words, no code, paths or technical terms. Say honestly if it changes, sends or deletes something, or that it only looks. Example: 'Check whether your training build has finished. This only reads, it changes nothing.'")
+			required = append(slices.Clone(required), Why)
+		}
+		schema := map[string]any{"type": "object", "properties": params}
+		if len(required) > 0 {
+			schema["required"] = required
 		}
 		specs = append(specs, mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: schema})
 	}

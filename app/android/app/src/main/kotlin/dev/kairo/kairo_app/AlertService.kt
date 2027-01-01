@@ -183,7 +183,8 @@ class AlertService : Service() {
         if (appOpen || stopped) return
         for ((key, q) in questions) {
             if (!shown.add(key)) continue
-            val lines = q.getString("question").split("\n", limit = 2)
+            val about = q.optString("about")
+            val lines = if (about.isEmpty()) q.getString("question").split("\n", limit = 2) else listOf("Kairo needs your OK", "$about\n\n${q.getString("question")}")
             manager.notify(key, 3, notification(this, ASKS, lines[0], lines.getOrElse(1) { "Tap to answer" }, q.getString("session")).build())
         }
     }

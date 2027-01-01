@@ -30,6 +30,7 @@ class Model extends ChangeNotifier {
   String? _aloud; // the chat whose next reply is read out, as it was asked by voice
   Map<String, dynamic>? day;
 
+  FileInfo? preview; // the file shown next to the chat
   String? openId;
   List<Message> messages = [];
   bool _closed = false;
@@ -98,6 +99,7 @@ class Model extends ChangeNotifier {
 
   Future<void> showPage(String name) {
     openId = null;
+    preview = null;
     messages = [];
     page = name;
     notifyListeners();
@@ -129,7 +131,13 @@ class Model extends ChangeNotifier {
     await loadDay();
   }
 
+  void look(FileInfo? file) {
+    preview = file;
+    notifyListeners();
+  }
+
   Future<void> show(String? id) {
+    if (id != openId) preview = null;
     openId = id;
     page = null;
     messages = [];
@@ -193,8 +201,8 @@ class Model extends ChangeNotifier {
 
   Future<void> stop() => api.call('POST', '/api/sessions/$openId/stop');
 
-  Future<void> change(String id, {String? title, String? engine}) async {
-    await api.call('PATCH', '/api/sessions/$id', {'title': ?title, 'engine': ?engine});
+  Future<void> change(String id, {String? title, String? engine, bool? pinned}) async {
+    await api.call('PATCH', '/api/sessions/$id', {'title': ?title, 'engine': ?engine, 'pinned': ?pinned});
     await refresh();
   }
 

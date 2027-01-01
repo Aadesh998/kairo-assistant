@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -56,11 +57,31 @@ func readMedia(ctx context.Context, cfg config.Voice, path string, page int64) (
 		return Result{Text: limit(b.String())}, nil
 	}
 	// A scan has no text, so show the page itself.
+	image, err := PDFPage(ctx, path, page)
+	return Result{Text: fmt.Sprintf("page %d as a picture: this PDF has no text from here on. Ask for the next page with page.", page), Image: image}, err
+}
+
+// PDFPage draws one page as a PNG.
+func PDFPage(ctx context.Context, path string, page int64) ([]byte, error) {
 	image, err := output(ctx, "pdftoppm", "-png", "-r", "110", "-f", strconv.FormatInt(page, 10), "-l", strconv.FormatInt(page, 10), path)
 	if err == nil && len(image) == 0 {
 		err = fmt.Errorf("there is no page %d", page)
 	}
-	return Result{Text: fmt.Sprintf("page %d as a picture: this PDF has no text from here on. Ask for the next page with page.", page), Image: image}, err
+	return image, err
+}
+
+var pdfPages = regexp.MustCompile(`(?m)^Pages:\s+(\d+)`)
+
+func PDFPages(ctx context.Context, path string) (int, error) {
+	info, err := output(ctx, "pdfinfo", path)
+	if err != nil {
+		return 0, err
+	}
+	m := pdfPages.FindSubmatch(info)
+	if m == nil {
+		return 0, errors.New("this PDF does not say how many pages it has")
+	}
+	return strconv.Atoi(string(m[1]))
 }
 
 func limit(text string) string {

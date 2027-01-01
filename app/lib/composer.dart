@@ -20,9 +20,10 @@ class Composer extends StatefulWidget {
     required this.onListen,
     this.onStop,
     this.minLines = 1,
+    this.suggestion = '',
   });
 
-  final String hint, engine;
+  final String hint, engine, suggestion;
   final ValueChanged<String> onEngine;
   final Future<bool> Function(String text, List<XFile> files, bool aloud) onSend; // false puts it back
   final Future<String> Function() onListen; // speech to text
@@ -51,7 +52,21 @@ class _ComposerState extends State<Composer> {
       _send();
       return KeyEventResult.handled;
     }
+    if (e is KeyDownEvent &&
+        e.logicalKey == LogicalKeyboardKey.tab &&
+        !HardwareKeyboard.instance.isShiftPressed &&
+        widget.suggestion.isNotEmpty &&
+        input.text.isEmpty) {
+      _take();
+      return KeyEventResult.handled;
+    }
     return KeyEventResult.ignored;
+  }
+
+  // Into the box, not sent: the owner may change it first.
+  void _take() {
+    input.text = widget.suggestion;
+    focus.requestFocus();
   }
 
   Future<void> _send() async {
@@ -99,7 +114,7 @@ class _ComposerState extends State<Composer> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Container(
+    final box = Container(
       decoration: BoxDecoration(
         color: colors.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(20),
@@ -216,6 +231,28 @@ class _ComposerState extends State<Composer> {
           ),
         ],
       ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.suggestion.isNotEmpty)
+          ValueListenableBuilder(
+            valueListenable: input,
+            builder: (_, value, _) => value.text.isNotEmpty
+                ? const SizedBox()
+                : Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: ActionChip(
+                      avatar: Icon(Icons.auto_awesome, size: 15, color: colors.primary),
+                      label: Text(widget.suggestion, overflow: TextOverflow.ellipsis),
+                      tooltip: 'Use this suggestion',
+                      onPressed: _take,
+                    ),
+                  ),
+          ),
+        box,
+      ],
     );
   }
 }

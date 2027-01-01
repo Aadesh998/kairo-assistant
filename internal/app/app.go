@@ -154,15 +154,15 @@ func (a *App) showCard(r *approval.Request) {
 		return
 	}
 	if a.Voice == nil {
-		go exec.Command("notify-send", "-u", "critical", "-a", a.Config.Name, "Needs your OK (Space + K)", r.Question).Run()
+		go exec.Command("notify-send", "-u", "critical", "-a", a.Config.Name, "Needs your OK (Space + K)", r.Text()).Run()
 		return
 	}
-	voice.SetAsk(r.ID, r.Question)
+	voice.SetAsk(r.ID, r.Text())
 	go func() {
 		if a.Config.UI.Orb {
 			voice.LaunchOrb(a.Config.UI)
 		} else {
-			exec.Command("notify-send", "-u", "critical", "-a", a.Config.Name, "Needs your OK", r.Question).Run()
+			exec.Command("notify-send", "-u", "critical", "-a", a.Config.Name, "Needs your OK", r.Text()).Run()
 		}
 		voice.PlayFile(config.Path("chime.wav"))
 	}()
@@ -242,7 +242,7 @@ func (a *App) Alert(session, title, text string) {
 }
 
 func (a *App) sendApproval(r approval.Request) {
-	text := fmt.Sprintf("⚠️ %s needs your OK\n%s", a.Config.Name, r.Question)
+	text := fmt.Sprintf("⚠️ %s needs your OK\n%s", a.Config.Name, r.Text())
 	if r.Reason != "" {
 		text += "\nWhy: " + r.Reason
 	}

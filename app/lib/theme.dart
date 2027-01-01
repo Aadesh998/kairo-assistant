@@ -55,3 +55,5 @@ ThemeData kairoTheme(Brightness mode) {
 }
 
 const serif = 'SourceSerif4';
+
+const mono = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, height: 1.5);

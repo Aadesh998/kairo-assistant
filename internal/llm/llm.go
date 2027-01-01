@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -31,6 +32,7 @@ type Client struct {
 	Effort     string
 	CodexModel string
 
+	late sync.Map     // what still runs after the answer: session id to its cancel
 	paid atomic.Int64 // until when Claude would bill extra usage, as Unix time
 }
 
@@ -39,6 +41,10 @@ type Turn struct {
 	System string
 	Prompt string
 	Socket string // Kairo's MCP socket, empty for no tools
+
+	// Suggest gets Claude's guess of the next request, a moment after Run
+	// returned the answer. Codex has none.
+	Suggest func(text string)
 }
 
 type Result struct {
@@ -84,7 +90,43 @@ func (c *Client) Ask(ctx context.Context, system, prompt string) (string, error)
 	return r.Text, err
 }
 
+// maxLate is how long Claude may take for a suggestion after the answer.
+const maxLate = 20 * time.Second
+
+// claude returns as soon as the answer is there.
 func (c *Client) claude(ctx context.Context, t Turn) (Result, error) {
+	if stop, ok := c.late.LoadAndDelete(t.Resume); ok {
+		stop.(context.CancelFunc)() // the next request is here, nobody needs the guess
+	}
+	if t.Suggest == nil {
+		return c.runClaude(ctx, t, func(Result) {})
+	}
+	type end struct {
+		res Result
+		err error
+	}
+	first := make(chan end, 2)
+	own, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, cancel)
+	go func() {
+		defer cancel()
+		res, err := c.runClaude(own, t, func(res Result) {
+			if !stop() {
+				return // the owner stopped it
+			}
+			time.AfterFunc(maxLate, cancel)
+			c.late.Store(res.Session, cancel)
+			first <- end{res, nil}
+		})
+		stop()
+		c.late.Delete(res.Session)
+		first <- end{res, err}
+	}()
+	e := <-first
+	return e.res, e.err
+}
+
+func (c *Client) runClaude(ctx context.Context, t Turn, answered func(Result)) (Result, error) {
 	if until := time.Unix(c.paid.Load(), 0); time.Now().Before(until) {
 		return Result{Session: t.Resume}, &LimitError{Engine: Claude, Until: until}
 	}
@@ -119,6 +161,9 @@ func (c *Client) claude(ctx context.Context, t Turn) (Result, error) {
 	if t.Resume != "" {
 		args = append(args, "--resume", t.Resume)
 	}
+	if t.Suggest != nil {
+		args = append(args, "--prompt-suggestions")
+	}
 	res := Result{Session: t.Resume}
 	var failed error
 	var until time.Time
@@ -132,6 +177,7 @@ func (c *Client) claude(ctx context.Context, t Turn) (Result, error) {
 			SessionID string `json:"session_id"`
 			IsError   bool   `json:"is_error"`
 			Result    string `json:"result"`
+			Suggested string `json:"suggestion"`
 			RateLimit struct {
 				Status   string `json:"status"`
 				ResetsAt int64  `json:"resetsAt"`
@@ -163,6 +209,12 @@ func (c *Client) claude(ctx context.Context, t Turn) (Result, error) {
 			failed = nil
 			if e.IsError {
 				failed = errors.New("claude: " + e.Result)
+			} else if !limited {
+				answered(res)
+			}
+		case "prompt_suggestion":
+			if t.Suggest != nil {
+				t.Suggest(e.Suggested)
 			}
 		}
 	})

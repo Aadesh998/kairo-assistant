@@ -82,20 +82,45 @@ class ActivityPage extends StatelessWidget {
           children: [
             if (jobs.isEmpty) quiet(context, 'Nothing is waiting. Ask in a chat, for example "check my build every 10 minutes".'),
             for (final j in jobs)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              Material(
+                type: MaterialType.transparency, // shows the tap effect on the card
+                child: ExpansionTile(
+                  shape: const Border(),
+                  key: ValueKey(j['id']),
+                  tilePadding: const EdgeInsets.only(right: 10),
+                  childrenPadding: const EdgeInsets.only(left: 30, right: 10),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  controlAffinity: ListTileControlAffinity.trailing,
+                  title: Row(
+                    children: [
+                      Icon(Icons.schedule, size: 18, color: colors.onSurfaceVariant),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(j['title'], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15)),
+                      ),
+                    ],
+                  ),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(left: 30),
+                    child: Text(
+                      'Next run ${_when(j['at'])}${j['session'] == '' ? '' : ', in ${_chat(j['session'])}'}',
+                      style: TextStyle(fontSize: 13, height: 1.5, color: colors.onSurfaceVariant),
+                    ),
+                  ),
                   children: [
-                    Text(j['text'], maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.4)),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text('Next run ${_when(j['at'])}, job #${j['id']}', style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
-                        ),
-                        _open(j['session']),
-                        TextButton(onPressed: () => attempt(() => model.api.call('DELETE', '/api/jobs/${j['id']}')), child: const Text('Cancel')),
-                      ],
+                    SelectableText(j['text'], style: TextStyle(fontSize: 13, height: 1.5, color: colors.onSurfaceVariant)),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Wrap(
+                        children: [
+                          _open(j['session']),
+                          TextButton(
+                            style: TextButton.styleFrom(foregroundColor: colors.error),
+                            onPressed: () => attempt(() => model.api.call('DELETE', '/api/jobs/${j['id']}')),
+                            child: const Text('Cancel job'),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -153,7 +178,7 @@ class ActivityPage extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          SelectableText(c['text'], minLines: 1, maxLines: 3, style: const TextStyle(fontFamily: 'monospace', fontSize: 13.5, height: 1.45)),
+                          SelectableText(c['text'], minLines: 1, maxLines: 3, style: mono),
                           Text.rich(
                             TextSpan(
                               style: TextStyle(fontSize: 13, height: 1.5, color: colors.onSurfaceVariant),
@@ -224,7 +249,7 @@ class CommandsPage extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SelectableText(c['name'], style: const TextStyle(fontFamily: 'monospace', fontSize: 13.5, height: 1.45)),
+                    SelectableText(c['name'], style: mono),
                     Text(c['about'], style: TextStyle(fontSize: 13, height: 1.5, color: colors.onSurfaceVariant)),
                   ],
                 ),

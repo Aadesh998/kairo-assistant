@@ -39,6 +39,21 @@ Future<void> renameChat(BuildContext context, Model model, Session s) async {
   if (title != null) await attempt(() => model.change(s.id, title: title));
 }
 
+/// Pins a chat to the top of the list, or takes it off.
+class PinButton extends StatelessWidget {
+  const PinButton(this.model, this.chat, {super.key});
+  final Model model;
+  final Session chat;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: chat.pinned ? 'Unpin chat' : 'Pin chat',
+    visualDensity: VisualDensity.compact,
+    onPressed: () => attempt(() => model.change(chat.id, pinned: !chat.pinned)),
+    icon: Icon(chat.pinned ? Icons.push_pin : Icons.push_pin_outlined, size: 16),
+  );
+}
+
 class Sidebar extends StatelessWidget {
   const Sidebar({super.key, required this.model, this.onPicked, this.onUnpair});
   final Model model;
@@ -55,7 +70,19 @@ class Sidebar extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     // Old chats from before the app stay out of the list, unless one needs the owner.
     final chats = model.sessions.where(
-      (s) => !placeNames.containsKey(s.id) || s.id == 'routine' || s.id == 'telegram' && model.telegram || s.id == model.openId || s.running || _asking(s),
+      (s) =>
+          s.pinned ||
+          !placeNames.containsKey(s.id) ||
+          s.id == 'routine' ||
+          s.id == 'telegram' && model.telegram ||
+          s.id == model.openId ||
+          s.running ||
+          _asking(s),
+    );
+    final pinned = chats.where((s) => s.pinned), recent = chats.where((s) => !s.pinned);
+    Widget heading(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
+      child: Text(text, style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant)),
     );
     return Material(
       color: colors.surfaceContainerLow,
@@ -107,20 +134,19 @@ class Sidebar extends StatelessWidget {
                   ],
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
-              child: Text('Recents', style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant)),
-            ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 12),
                 children: [
+                  if (pinned.isNotEmpty) heading('Pinned'),
+                  for (final s in pinned) _session(context, s, colors),
+                  heading('Recents'),
                   if (chats.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
                       child: Text('Chats you start appear here.', style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
                     ),
-                  for (final s in chats) _session(context, s, colors),
+                  for (final s in recent) _session(context, s, colors),
                 ],
               ),
             ),
@@ -172,6 +198,7 @@ class Sidebar extends StatelessWidget {
               dimension: 12,
               child: CircularProgressIndicator(strokeWidth: 2, semanticsLabel: 'Working', color: colors.primary),
             ),
+          if (selected) PinButton(model, s),
           if (selected)
             IconButton(
               tooltip: 'Rename chat',

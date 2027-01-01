@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -45,14 +46,15 @@ func scheduleTools(s *store.Store, stopJobs func() int) []Tool {
 			Params: map[string]any{
 				"at":          prop("string", "When: 'HH:MM', 'YYYY-MM-DD HH:MM' or a duration like '30m'"),
 				"instruction": prop("string", "What Kairo should do at that time"),
+				"title":       prop("string", "Name of the job for the owner's list, 2 to 6 plain words, for example 'Watch the training build'. Keep it when you schedule the same job again"),
 			},
-			Required: []string{"at", "instruction"},
+			Required: []string{"at", "instruction", "title"},
 			Run: func(ctx context.Context, in map[string]any) (Result, error) {
 				at, err := ParseDue(str(in, "at"))
 				if err != nil {
 					return Result{}, err
 				}
-				id, err := s.AddScheduled(at, "instruction", firstLine(str(in, "instruction")), str(in, "instruction"), SessionOf(ctx))
+				id, err := s.AddScheduled(at, "instruction", cmp.Or(firstLine(str(in, "title")), firstLine(str(in, "instruction"))), str(in, "instruction"), SessionOf(ctx))
 				return Result{Text: fmt.Sprintf("job #%d scheduled for %s", id, at.Format("Mon 15:04"))}, err
 			},
 		},
