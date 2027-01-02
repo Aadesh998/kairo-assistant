@@ -187,6 +187,46 @@ func plain(w *syntax.Word) (string, bool) {
 	return b.String(), fixed
 }
 
+// withoutMessages leaves out the text of git commit messages: it is never run,
+// so "mail check" in one is not the mail program. Only fixed text is left out.
+func withoutMessages(command string) string {
+	file, err := syntax.NewParser().Parse(strings.NewReader(command), "")
+	if err != nil {
+		return command
+	}
+	var messages []*syntax.Word
+	usual := true
+	syntax.Walk(file, func(node syntax.Node) bool {
+		switch n := node.(type) {
+		case *syntax.FuncDecl, *syntax.Assign:
+			usual = false // git could be something else here
+		case *syntax.CallExpr:
+			if len(n.Args) < 4 || n.Args[0].Lit() != "git" || n.Args[1].Lit() != "commit" {
+				if len(n.Args) > 0 && n.Args[0].Lit() == "alias" {
+					usual = false
+				}
+				return true
+			}
+			for i, arg := range n.Args[:len(n.Args)-1] {
+				if flag := arg.Lit(); flag != "-m" && flag != "-am" && flag != "--message" {
+					continue
+				}
+				if _, fixed := plain(n.Args[i+1]); fixed {
+					messages = append(messages, n.Args[i+1])
+				}
+			}
+		}
+		return true
+	})
+	if !usual {
+		return command
+	}
+	for _, w := range slices.Backward(messages) {
+		command = command[:w.Pos().Offset()] + "text" + command[w.End().Offset():]
+	}
+	return command
+}
+
 // Secret reports text that names or holds passwords, keys or protected files.
 func Secret(text string) bool {
 	return Protected(text) || secretWords.MatchString(text)

@@ -40,7 +40,7 @@ func Lasting(name string) bool {
 // own yes in a chat.
 func Pushes(command string) bool {
 	names, _ := Programs(command)
-	return slices.Contains(names, "git push") || gitPush.MatchString(command)
+	return slices.Contains(names, "git push") || gitPush.MatchString(withoutMessages(command))
 }
 
 var gitPush = regexp.MustCompile(`\bgit\b[^;&|\n]*\spush\b`)

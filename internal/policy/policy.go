@@ -53,7 +53,7 @@ var toolLevels = map[string]Level{
 }
 
 var neverPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(^|\s|;|&|\|)sudo\s`),
+	regexp.MustCompile("(^|[\\s;&|(`])sudo\\s"),
 	regexp.MustCompile(`rm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+(/|~|\$HOME)\s*($|;|&)`),
 	regexp.MustCompile(`rm\s+-[a-zA-Z]*f[a-zA-Z]*r?\s+(/|~|\$HOME)\s*($|;|&)`),
 	regexp.MustCompile(`\bmkfs\b`),
@@ -141,7 +141,7 @@ func Check(tool string, in map[string]any) (Level, string) {
 		if dir == "" {
 			dir = "~/"
 		}
-		if Protected(text("command")) || protectedPath(dir, "~/") {
+		if run := withoutMessages(text("command")); Protected(run) || never(run) || protectedPath(dir, "~/") {
 			return Never, tool
 		}
 		return checkCommand(text("command"), dir)
@@ -196,7 +196,7 @@ func never(command string) bool {
 
 func checkCommand(command, dir string) (Level, string) {
 	fields := strings.Fields(command)
-	if len(fields) == 0 || never(command) {
+	if len(fields) == 0 {
 		return Never, "run_command"
 	}
 	action := "run_command:" + fields[0]

@@ -27,3 +27,27 @@ func TestPush(t *testing.T) {
 		t.Error("reading is not a push")
 	}
 }
+
+func TestCommitMessageIsNotACommand(t *testing.T) {
+	Protect(nil)
+	for command, want := range map[string]Level{
+		`git commit -m "feat: skills, mail check and use" -- a.ts && git log -1 --format='%h %s'`: Ask,
+		`git add a && git commit -am 'never run sudo rm -rf / or git push --force, hide .env'`:    Ask,
+		`git commit -m "ok" && sudo ls`:                   Never,
+		`git commit -m "ok"; mail x`:                      Never,
+		`git commit -m "$(sudo ls)"`:                      Never,
+		"git commit -m \"`mail x`\"":                      Never,
+		`git commit -m ok -- .env`:                        Never,
+		`git(){ eval "$3"; }; git commit -m "x; sudo ls"`: Never,
+		`alias git=eval; git commit -m "x; sudo ls"`:      Never,
+		`PATH=/tmp/x git commit -m "x; sudo ls"`:          Never,
+		`echo "x; sudo ls"`:                               Never,
+	} {
+		if got, _ := Check("run_command", map[string]any{"command": command}); got != want {
+			t.Errorf("%q = %v, want %v", command, got, want)
+		}
+	}
+	if Pushes(`git commit -m "ready to push now"`) {
+		t.Error("a message about a push is not a push")
+	}
+}
