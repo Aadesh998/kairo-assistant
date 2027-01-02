@@ -1,6 +1,16 @@
+<div align="center">
+
 # Kairo
 
-**Your personal AI assistant on your own Linux computer, with a desktop app and an Android app.** Ask in a chat or by voice, and Kairo works on your computer for you:
+**Your personal AI assistant on your own Linux computer, with a desktop app and an Android app.**
+
+[Download](#download) · [Try it in a few minutes](#try-it-in-a-few-minutes) · [What Kairo does](#what-kairo-does) · [Installation](#installation)
+
+![Kairo on the desktop: a chat with a file open next to it](assets/desktop.png)
+
+</div>
+
+Ask in a chat or by voice, and Kairo works on your computer for you:
 
 - runs your day: meetings, mail, to-dos, reminders, a daily report
 - opens and controls apps, and runs commands after your OK
@@ -9,8 +19,6 @@
 - hands coding work to Claude Code
 
 It thinks with your own **Claude** subscription, and continues on **Codex** when Claude's limit is reached. No API key, no extra bill.
-
-![Kairo on the desktop: a chat with a file open next to it](assets/desktop.png)
 
 | Question before a risky step | Activity: jobs, files, commands | The voice orb |
 |---|---|---|
@@ -41,6 +49,20 @@ kairo init        # first time only, then follow SETUP.md
 `SHA256SUMS` in the release lets you check the downloads: `sha256sum -c SHA256SUMS`.
 
 ---
+
+## Try it in a few minutes
+
+You can try the mail sorting without installing Kairo. You need Linux, Go 1.27 or newer, and Claude Code signed in:
+
+```bash
+git clone https://github.com/Aadesh998/kairo-assistant.git
+cd kairo-assistant
+KAIRO_EVAL=/tmp/result.json go test ./internal/mail -run TestEval -v
+```
+
+It sorts 40 made-up mails with your Claude subscription, and prints the score and every mistake. No mail account is used. Four runs with Claude Opus 5.5 gave 38 or 39 of 40 at the right level, and none of the 19 urgent or important mails was missed. The mails and the expected answers are in `internal/mail/testdata/eval.json`.
+
+To try everything else, [install Kairo](#installation).
 
 ## Contents
 1. [What Kairo does](#what-kairo-does)
