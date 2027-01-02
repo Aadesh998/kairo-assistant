@@ -59,6 +59,8 @@ type Remote struct {
 type Skills struct {
 	Paths []string `yaml:"paths"`
 	Allow []string `yaml:"allow"`
+	All   bool     `yaml:"all"`  // the ones not in Allow can be found by searching
+	Deny  []string `yaml:"deny"` // never used
 }
 
 type Guardrails struct {

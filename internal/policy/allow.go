@@ -38,6 +38,7 @@ func Lasting(name string) bool {
 
 var (
 	glob        = regexp.MustCompile(`[*?\[{]`)
+	sourceFiles = regexp.MustCompile(`^(~/)?[\w/.-]*\*\.(go|py|ts|tsx|js|jsx|dart|rs|java|kt|c|h|cpp|cs|rb|php|html|css|md|log)$`) // no secrets have these names
 	statusParam = regexp.MustCompile(`^[?!#$]$`)
 )
 
@@ -56,7 +57,7 @@ func Open(command, dir string) bool {
 	check := func(w *syntax.Word, prints bool) {
 		text, _ := plain(w)
 		for _, part := range w.Parts {
-			if lit, ok := part.(*syntax.Lit); ok && glob.MatchString(lit.Value) {
+			if lit, ok := part.(*syntax.Lit); ok && glob.MatchString(lit.Value) && !sourceFiles.MatchString(text) {
 				open = false
 			}
 		}

@@ -386,10 +386,13 @@ Skills are `SKILL.md` playbooks, the same format as Claude Code and ECC.
 - **What Kairo sees:** only each skill's name and description. It loads the full text with `use_skill` when a request matches.
 - **Where Kairo looks** (`skills.paths`, in this order):
   1. `~/.kairo/skills/`: your own skills, one folder each (`~/.kairo/skills/<name>/SKILL.md`)
-  2. `~/Documents/research/ECC/skills/`: the ECC library (311 skills)
-- **Which ones it may use:** only those listed in `skills.allow`. The default list has 18 skills for a personal assistant:
+  2. `~/Documents/research/ECC/skills/`: the [ECC library](https://github.com/affaan-m/ECC) (330 skills). Get it with `git clone --depth 1 https://github.com/affaan-m/ECC.git ~/Documents/research/ECC`
+- **All of them by search** (`skills.all: true`): Kairo searches names and descriptions when a request needs one, so a large library costs nothing in other requests.
+- **For coding work** Kairo picks a fitting skill and gives its full text to the Claude Code or Codex worker.
+- **Never used** (`skills.deny`): 14 skills that spend money, buy, post in public, or change the setup of Claude itself.
+- **Shown in every request** (`skills.allow`). The default list has 18 skills for a personal assistant:
   email-ops · messages-ops · unified-notifications-ops · operator-approval-loop · counterparty-channel-discipline · google-workspace-ops · knowledge-ops · research-ops · market-research · competitive-platform-analysis · project-flow-ops · github-ops · product-lens · product-capability · brand-voice · article-writing · council · customer-billing-ops
-- **To add a skill:** put it in `~/.kairo/skills/` or pick another ECC skill, add its name to `skills.allow`, and restart Kairo.
+- **To add a skill:** put it in `~/.kairo/skills/` and restart Kairo. Add its name to `skills.allow` if Kairo should always have it in view.
 
 ### Guardrails, in three layers
 1. **In code** (`internal/policy`). These checks run on every action and the AI can't talk its way past them:

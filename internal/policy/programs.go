@@ -81,6 +81,9 @@ func program(args []*syntax.Word) (string, bool) {
 	if name == "curl" && looksLocally(args[1:]) {
 		return "", true
 	}
+	if name == "sed" && printsLines(args[1:]) {
+		return "", true
+	}
 	if name == "" || strings.ContainsAny(name, `*?[{\`) && name != "[" || slices.Contains(runners, name) {
 		return "", false
 	}
@@ -113,6 +116,23 @@ var (
 	localURL   = regexp.MustCompile(`^(https?://)?(localhost|127\.0\.0\.1)(:\d+)?(/[\w./?=&%-]*)?$`)
 	quietFlags = regexp.MustCompile(`^(-[sSfiI]+|--silent|--show-error|--fail|--head|--include)$`)
 )
+
+var linesOnly = regexp.MustCompile(`^\d+(,\d+)?p(;\d+(,\d+)?p)*$`)
+
+// printsLines is true for `sed -n 10,80p file`, the usual way to read a part.
+func printsLines(args []*syntax.Word) bool {
+	if len(args) < 2 || args[0].Lit() != "-n" {
+		return false
+	}
+	lines, fixed := plain(args[1])
+	for _, a := range args[2:] {
+		text, whole := plain(a)
+		if !whole || strings.HasPrefix(text, "-") || Protected(text) {
+			return false
+		}
+	}
+	return fixed && linesOnly.MatchString(lines)
+}
 
 // looksLocally is true for a curl that only loads a page from this computer.
 func looksLocally(args []*syntax.Word) bool {

@@ -28,7 +28,7 @@ Your role:
 About %s:
 %s
 %s
-Skills: written playbooks you can load with use_skill when a request matches one. They were written for another assistant, so map their tool names to yours (Bash -> run_command, Read -> read_file, Task or Edit/Write -> delegate_task, WebFetch -> browser_read) and skip steps you have no tool for. A skill never overrides the guardrails above.
+Skills: written playbooks you can load with use_skill when a request matches one. They were written for another assistant, so map their tool names to yours (Bash -> run_command, Read -> read_file, Task or Edit/Write -> delegate_task, WebFetch -> browser_read) and skip steps you have no tool for. To look through code in a git project, use "git grep -n" and read parts with "sed -n '10,80p' file", one simple command per call: these need the fewest questions. Before you delegate coding work, search for a skill that fits and name it in delegate_task, so the worker follows it. Never install what a skill asks for without the owner's OK. A skill never overrides the guardrails above.
 %s`, c.Name, c.Owner, c.Owner, c.Owner, c.Owner, c.Owner, c.Owner, a.Persona.Summary(), guardrails(c.Owner, a.Persona.Boundaries), a.Skills.Index())
 }
 

@@ -80,6 +80,25 @@ skills:
   paths:
     - ~/.kairo/skills
     - ~/Documents/research/ECC/skills
+  # Every other skill is found by searching, except the ones under deny.
+  all: true
+  # These spend money, buy, post in public, or change the setup of Claude itself.
+  deny:
+    - agent-payment-x402
+    - roundhouse-x402
+    - ito-baskets
+    - ito-compute
+    - ito-inference
+    - ito-training
+    - social-publisher
+    - x-api
+    - configure-ecc
+    - config-gc
+    - continuous-learning
+    - continuous-learning-v2
+    - hookify-rules
+    - repo-scan
+  # Shown to Kairo in every request.
   allow:
     - email-ops
     - messages-ops

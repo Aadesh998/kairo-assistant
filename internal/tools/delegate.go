@@ -12,10 +12,11 @@ import (
 
 	"kairo/internal/config"
 	"kairo/internal/policy"
+	"kairo/internal/skills"
 	"kairo/internal/store"
 )
 
-func delegateTools(cfg *config.Config, s *store.Store, notify func(string), post func(session, text string)) []Tool {
+func delegateTools(cfg *config.Config, s *store.Store, lib *skills.Library, notify func(string), post func(session, text string)) []Tool {
 	var names []string
 	for _, d := range cfg.Delegates {
 		names = append(names, d.Name)
@@ -26,9 +27,10 @@ func delegateTools(cfg *config.Config, s *store.Store, notify func(string), post
 			Description: "Hand a coding or technical task to a worker agent. Use this for ANY code writing, fixing, refactoring, scripting, debugging, tests or repository work. " +
 				"Kairo never does that work itself. The worker runs in the background and the owner is messaged when it finishes. Available workers: " + strings.Join(names, ", "),
 			Params: map[string]any{
-				"task":  prop("string", "Complete, self-contained instructions for the worker, including the goal and how to check the result"),
-				"dir":   prop("string", "Project directory to work in, ~ allowed"),
-				"agent": prop("string", "Worker name, empty for the default"),
+				"task":   prop("string", "Complete, self-contained instructions for the worker, including the goal and how to check the result"),
+				"dir":    prop("string", "Project directory to work in, ~ allowed"),
+				"agent":  prop("string", "Worker name, empty for the default"),
+				"skills": prop("string", "Exact names of one or two skills the worker must follow, separated by commas. Find them with use_skill first. Empty for a tiny task"),
 			},
 			Required: []string{"task", "dir"},
 			Run: func(ctx context.Context, in map[string]any) (Result, error) {
@@ -40,6 +42,10 @@ func delegateTools(cfg *config.Config, s *store.Store, notify func(string), post
 				if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 					return Result{}, fmt.Errorf("directory %s does not exist", dir)
 				}
+				task, err := withSkills(lib, str(in, "task"), str(in, "skills"))
+				if err != nil {
+					return Result{}, err
+				}
 				id := time.Now().Format("0102-150405")
 				logPath := config.Path("delegations/" + id + ".log")
 				os.MkdirAll(config.Path("delegations"), 0o700)
@@ -47,7 +53,7 @@ func delegateTools(cfg *config.Config, s *store.Store, notify func(string), post
 				session := SessionOf(ctx)
 				command := s.AddCommand(session, "Work given to "+d.Name, d.Name+" in "+dir+": "+firstLine(str(in, "task")), "running")
 				go func() {
-					text, status := runDelegate(d, str(in, "task"), dir, logPath, s, notify)
+					text, status := runDelegate(d, task, dir, logPath, s, notify)
 					s.EndCommand(command, status)
 					if post != nil && session != "" {
 						post(session, text)
@@ -57,6 +63,24 @@ func delegateTools(cfg *config.Config, s *store.Store, notify func(string), post
 			},
 		},
 	}
+}
+
+// maxTask keeps the task under what Linux takes as one argument (128 KB).
+const maxTask = 100_000
+
+// withSkills puts the skills after the task: the worker cannot load them itself.
+func withSkills(lib *skills.Library, task, names string) (string, error) {
+	for _, name := range strings.FieldsFunc(names, func(r rune) bool { return r == ',' || r == ' ' }) {
+		body, err := lib.Body(name)
+		if err != nil {
+			return "", err
+		}
+		task += "\n\nFollow this playbook where it fits the task. The rules at the end win over it.\n<skill name=\"" + name + "\">\n" + body + "\n</skill>"
+	}
+	if len(task) > maxTask {
+		return "", errors.New("the task and its skills are too long, use fewer skills")
+	}
+	return task, nil
 }
 
 func WorkerRules() string {

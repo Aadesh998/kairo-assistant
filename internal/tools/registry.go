@@ -88,7 +88,7 @@ func New(d Deps) *Registry {
 	for _, t := range scheduleTools(d.Store, d.StopJobs) {
 		r.Add(t)
 	}
-	for _, t := range delegateTools(d.Config, d.Store, d.Notify, d.Post) {
+	for _, t := range delegateTools(d.Config, d.Store, d.Skills, d.Notify, d.Post) {
 		r.Add(t)
 	}
 	for _, t := range calendarTools(d.Store, d.Calendar) {
