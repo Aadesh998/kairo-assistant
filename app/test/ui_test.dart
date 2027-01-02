@@ -79,6 +79,7 @@ class FakeApi implements Api {
       return [
         {'id': 4, 'kind': 'rule', 'text': 'Keep answers short.'},
         {'id': 5, 'kind': 'fact', 'text': 'Aadesh works at Northlane.'},
+        {'kind': 'allowed', 'text': 'systemctl status'},
       ];
     }
     if (path == '/api/files/1/preview') return {'text': '# Bill\nPaid', 'cut': true};
@@ -162,7 +163,7 @@ class FakeApi implements Api {
         for (var i = 0; i < 10; i++) {'id': 's$i', 'title': 'Session $i', 'engine': 'auto', 'updated': '2026-12-31T10:00:00Z', 'running': i == 3, 'pinned': i == 5, 'suggestion': i == 1 ? 'Show me the report' : ''},
       ],
       'approvals': [
-        if (asking) {'id': 'a1', 'session': 's3', 'about': 'Pack your files into one. This changes nothing else.', 'question': 'May I run this?\nzip -r files.zip ~/Files', 'reason': ''},
+        if (asking) {'id': 'a1', 'session': 's3', 'about': 'Pack your files into one. This changes nothing else.', 'question': 'May I run this?\nzip -r files.zip ~/Files', 'reason': '', 'always': 'Always allow zip'},
       ],
     };
   }
@@ -224,7 +225,7 @@ void main() {
       expect(find.text('Done, see a.txt', findRichText: true), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), 'half a thought');
-      await tester.ensureVisible(find.text('bill.pdf, 2.0 MB'));
+      await tester.dragUntilVisible(find.text('bill.pdf, 2.0 MB'), find.byType(ListView).last, const Offset(0, 60));
       await tester.pump();
       await tester.tap(find.text('bill.pdf, 2.0 MB'));
       await tester.pump();
@@ -239,7 +240,7 @@ void main() {
       expect(find.text('half a thought'), findsOneWidget);
       await tester.enterText(find.byType(TextField), '');
       await tester.pump();
-      await tester.ensureVisible(find.byTooltip('Perfect'));
+      await tester.dragUntilVisible(find.byTooltip('Perfect'), find.byType(ListView).last, const Offset(0, -60));
       await tester.pump();
       await tester.tap(find.byTooltip('Perfect'));
       await tester.pump();
@@ -259,7 +260,8 @@ void main() {
       messenger.currentState!.clearSnackBars();
       await tester.pump(const Duration(seconds: 1));
 
-      await tester.tap(find.text('Allow'));
+      expect(find.text('Allow'), findsOneWidget);
+      await tester.tap(find.text('Always allow zip'));
       await tester.pump();
       await tester.pump();
       expect(find.textContaining('Pack your files'), findsNothing);
@@ -282,7 +284,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
       expect(api.sent, [
-        '/api/approvals/a1 {answer: yes}',
+        '/api/approvals/a1 {answer: always}',
         '/api/sessions/s3/messages {text: Now zip them, files: []}',
         '/api/sessions/s3/stop null',
         '/api/sessions null',
@@ -355,6 +357,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
       }
       await openChat('Learned');
+      await tester.pump();
+      expect(find.text('systemctl status'), findsOneWidget);
+      await press(find.text('Ask again'));
+      expect(api.sent.last, '/api/disallow {program: systemctl status}');
       await tester.pump();
       api.sent.clear();
       await press(find.byTooltip('Forget').first);

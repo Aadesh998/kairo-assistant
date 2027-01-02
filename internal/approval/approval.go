@@ -12,6 +12,7 @@ const (
 	Yes     = "yes"
 	No      = "no"
 	Later   = "later"
+	Always  = "always"
 	Timeout = "timeout"
 )
 
@@ -22,6 +23,7 @@ type Request struct {
 	Question string // exactly what will happen
 	Reason   string
 	Session  string
+	Always   string // text of a button that answers Always, empty for none
 	Wait     time.Duration
 }
 

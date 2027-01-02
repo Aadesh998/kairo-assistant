@@ -43,10 +43,11 @@ class FileInfo {
 }
 
 class Approval {
-  Approval(Map<String, dynamic> j) : id = j['id'], session = j['session'], about = j['about'] ?? '', question = j['question'], reason = j['reason'];
+  Approval(Map<String, dynamic> j) : id = j['id'], session = j['session'], about = j['about'] ?? '', question = j['question'], reason = j['reason'], always = j['always'] ?? '';
 
   final String id, session, question, reason;
   final String about; // the question in plain words, by Kairo itself
+  final String always; // a button that also allows it from now on, empty for none
 }
 
 class ApiError implements Exception {

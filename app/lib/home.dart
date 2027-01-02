@@ -423,6 +423,7 @@ class _Question extends StatelessWidget {
             runSpacing: 8,
             children: [
               FilledButton(onPressed: () => answer('yes'), child: const Text('Allow')),
+              if (a.always.isNotEmpty) FilledButton.tonal(onPressed: () => answer('always'), child: Text(a.always, maxLines: 3)),
               OutlinedButton(onPressed: () => answer('no'), child: const Text('Deny')),
               TextButton(onPressed: () => answer('later'), child: const Text('Not now')),
             ],

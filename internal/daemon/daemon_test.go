@@ -950,3 +950,61 @@ func TestOfficePreview(t *testing.T) {
 		}
 	}
 }
+
+func TestAlwaysAllow(t *testing.T) {
+	f := setup(t)
+	h := routes(context.Background(), f.App)
+	asked := []approval.Request{}
+	answer := approval.Always
+	f.Approvals.Send = func(r approval.Request) {
+		asked = append(asked, r)
+		go post(t, h, "POST", "/api/approvals/"+r.ID, `{"answer":"`+answer+`"}`, true)
+	}
+	run := func(session, command string, in agent.Input) int {
+		t.Helper()
+		call, _ := json.Marshal(map[string]any{"name": "run_command", "arguments": map[string]any{"command": command}})
+		f.file("claude.calls", string(call))
+		before := len(asked)
+		in.Text, in.Origin, in.Session = "go", "app", session
+		f.Agent.Handle(context.Background(), in)
+		return len(asked) - before
+	}
+	chat := agent.Input{}
+	for i, c := range []struct {
+		session, command string
+		in               agent.Input
+		asks             int
+	}{
+		{"s1", "ls | wc -l", chat, 0}, // only reads
+		{"s1", "ls | uniq", chat, 1},
+		{"s1", "ls -a | uniq -c", chat, 0},
+		{"s2", "ls | uniq", chat, 0}, // for good
+		{"s1", "ls | sed p", chat, 1},
+		{"s1", "ls | sed -n p", chat, 0},
+		{"s2", "ls | sed p", chat, 1}, // only in one chat
+		{"s1", `ls | uniq "$HOME"`, chat, 1},
+		{"s1", "ls | uniq", agent.Input{Autonomous: true}, 1}, // nobody is there
+	} {
+		if got := run(c.session, c.command, c.in); got != c.asks {
+			t.Errorf("%d: %q asked %d times, want %d", i, c.command, got, c.asks)
+		}
+	}
+	want(t, asked[0].Always, "Always allow uniq", true)
+	want(t, asked[1].Always, "Allow sed in this chat", true)
+	if asked[3].Always != "" || asked[4].Always != "" {
+		t.Error("offered for a command it cannot cover")
+	}
+	_, list := post(t, h, "GET", "/api/memories", "", true)
+	want(t, list, `{"kind":"allowed","text":"uniq"}`, true)
+	want(t, list, "sed", false)
+	post(t, h, "POST", "/api/disallow", `{"program":"uniq"}`, true)
+	answer = approval.Yes
+	if run("s1", "ls | uniq", chat) != 1 || run("s1", "ls | uniq", chat) != 1 {
+		t.Error("a program that was taken back, or allowed once, must ask again")
+	}
+	asks := len(asked)
+	run("s1", "sudo ls", chat)
+	if len(asked) != asks {
+		t.Error("a blocked command must stay blocked, not ask")
+	}
+}

@@ -269,6 +269,13 @@ It is the same on both: meetings, to-dos, mail sorted into "Needs you", "Importa
 #### Repeating jobs
 Ask for example "check my build every 10 minutes". Kairo repeats the check by itself until it is finished, and only then notifies you. The pause doubles after each unfinished check (10, 20, 40, 60 minutes; at most 1 hour, or your own pause if that is longer) and varies by 10%. If a check fails, the job stops, you get a notification, and **Activity → Scheduled** shows why for 3 days. After a restart a repeating job goes on.
 
+#### Always allow
+When you ask for something in a chat, terminal commands that only look at things run without a question, including whether a website on this computer answers. For others the question has a third button:
+- **Always allow systemctl status**: this program runs without asking in every chat from now on.
+- **Allow python3 in this chat**: for programs that can do nearly anything (Python, `ssh`, `rm`, `curl`, `git push` and similar), in that chat, until Kairo restarts.
+
+**Learned → Always allowed** lists them; **Ask again** takes one back. The button is missing when Kairo cannot tell from the text what a command will touch. It never covers passwords, keys or blocked commands, and never what Kairo does by itself.
+
 A terminal command in a job asks once. Your yes covers the same programs for the rest of that job, and commands that only read. Commands that touch passwords or keys, write files with `>` or start other shells ask every time, and blocked commands stay blocked.
 
 #### Clean-up, Telegram and notifications

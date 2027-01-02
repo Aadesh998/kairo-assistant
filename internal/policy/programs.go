@@ -12,13 +12,17 @@ import (
 var readers = []string{"cd", "cut", "tr", "stat", "basename", "dirname", "sleep", "test", "[", "true", "false", "printf", "pgrep", "jq"}
 
 // runners start other programs, so their name says nothing about what happens.
-var runners = []string{"bash", "sh", "zsh", "fish", "eval", "source", ".", "exec", "command", "builtin", "xargs", "parallel", "env", "nohup", "setsid", "timeout", "watch", "trap"}
+var runners = []string{"bash", "sh", "zsh", "fish", "eval", "source", ".", "exec", "command", "builtin", "xargs", "parallel", "env", "timeout", "watch", "trap"}
+
+// writesLogs stands among the programs for output that goes to a .log file.
+const writesLogs = "writing to log files"
 
 // For these the first argument decides what happens.
 var withVerb = []string{"git", "gh", "docker", "podman", "systemctl", "npm", "pnpm", "yarn", "make", "go", "cargo", "flutter", "pip", "uv", "kairo", "pacman"}
 
 var (
 	riskyVariable = regexp.MustCompile(`^(PATH|IFS|ENV|BASH_ENV|LD_.*|PYTHON.*|NODE_.*|GIT_.*)$`)
+	logFile       = regexp.MustCompile(`^[\w~./-]*\w\.log$`)
 	hiddenGlob    = regexp.MustCompile(`(^|/)\.[^/]*[*?\[{]`)
 )
 
@@ -42,7 +46,10 @@ func Programs(command string) ([]string, bool) {
 			switch n.Op {
 			case syntax.RdrIn, syntax.Hdoc, syntax.DashHdoc, syntax.WordHdoc, syntax.DplIn, syntax.DplOut:
 			default:
-				known = known && n.Word != nil && n.Word.Lit() == "/dev/null"
+				known = known && n.Word != nil && (n.Word.Lit() == "/dev/null" || logFile.MatchString(n.Word.Lit()))
+				if known && n.Word.Lit() != "/dev/null" && !slices.Contains(names, writesLogs) {
+					names = append(names, writesLogs)
+				}
 			}
 		case *syntax.CallExpr:
 			if len(n.Args) > 0 {
@@ -62,6 +69,18 @@ func Programs(command string) ([]string, bool) {
 // program is empty for one that only reads.
 func program(args []*syntax.Word) (string, bool) {
 	name := args[0].Lit()
+	if (name == "nohup" || name == "setsid") && len(args) > 1 { // they only start what follows
+		return program(args[1:])
+	}
+	if name == "sh" || name == "bash" { // with a script it is that script, anything else is hidden
+		if len(args) < 2 || !script.MatchString(args[1].Lit()) || Protected(args[1].Lit()) {
+			return "", false
+		}
+		return name + " " + args[1].Lit(), true
+	}
+	if name == "curl" && looksLocally(args[1:]) {
+		return "", true
+	}
 	if name == "" || strings.ContainsAny(name, `*?[{\`) && name != "[" || slices.Contains(runners, name) {
 		return "", false
 	}
@@ -87,6 +106,37 @@ func program(args []*syntax.Word) (string, bool) {
 		name += " " + args[1].Lit()
 	}
 	return name, true
+}
+
+var (
+	script     = regexp.MustCompile(`^[\w~./][\w~./-]*\.sh$`)
+	localURL   = regexp.MustCompile(`^(https?://)?(localhost|127\.0\.0\.1)(:\d+)?(/[\w./?=&%-]*)?$`)
+	quietFlags = regexp.MustCompile(`^(-[sSfiI]+|--silent|--show-error|--fail|--head|--include)$`)
+)
+
+// looksLocally is true for a curl that only loads a page from this computer.
+func looksLocally(args []*syntax.Word) bool {
+	pages := 0
+	for i := 0; i < len(args); i++ {
+		text, fixed := plain(args[i])
+		next := ""
+		if i+1 < len(args) {
+			next, _ = plain(args[i+1])
+		}
+		switch {
+		case !fixed:
+			return false
+		case localURL.MatchString(text):
+			pages++
+		case quietFlags.MatchString(text):
+		case text == "-o" && next == "/dev/null", text == "-m", text == "--max-time", text == "--connect-timeout",
+			text == "-w" && !strings.HasPrefix(next, "@") && !strings.Contains(next, "output{"): // those read and write files
+			i++
+		default:
+			return false
+		}
+	}
+	return pages > 0
 }
 
 // plain is a word without its quotes, and whether nothing in it is filled in later.

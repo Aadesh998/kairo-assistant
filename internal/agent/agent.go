@@ -58,6 +58,8 @@ type Agent struct {
 	last   []string
 	reply  int64
 	screen chan struct{}
+	// programs allowed in one chat, until Kairo restarts
+	granted map[string][]string
 }
 
 type run struct {
@@ -461,8 +463,18 @@ func (a *Agent) runTool(ctx context.Context, in Input, name string, input map[st
 		// A yes inside a job covers the same programs for the rest of that job.
 		var programs []string
 		covers := false
-		if command, _ := input["command"].(string); in.Job != nil && name == "run_command" && !policy.Secret(command) {
-			programs, covers = policy.Programs(command)
+		// In a chat the owner can allow programs from now on. What runs on its
+		// own never uses that: nobody is there to notice.
+		var missing []string
+		open := false
+		if command, _ := input["command"].(string); name == "run_command" && !policy.Secret(command) {
+			names, known := policy.Programs(command)
+			dir, _ := input["dir"].(string)
+			if in.Job != nil {
+				programs, covers = names, known
+			} else if !in.Autonomous && !mustAsk && known && policy.Open(command, dir) {
+				open, missing = true, a.notAllowed(t.session, names)
+			}
 		}
 		if !in.Autonomous && !critical && !mustAsk {
 			// The owner asked for this directly; only critical actions need a second yes.
@@ -470,6 +482,8 @@ func (a *Agent) runTool(ctx context.Context, in Input, name string, input map[st
 			t.auto = append(t.auto, fmt.Sprintf("%s (learned from your approvals, score %.2f)", detail, score))
 		} else if covers && !mustAsk && in.Job.Allows(programs) {
 			// Listed in the chat and under Activity like every other command.
+		} else if open && len(missing) == 0 {
+			// It only reads, or the owner allowed these programs.
 		} else {
 			ask := question(name, input)
 			if len(ask)+len(about) > maxQuestion {
@@ -479,7 +493,15 @@ func (a *Agent) runTool(ctx context.Context, in Input, name string, input map[st
 			if covers {
 				reason += ". Your yes also covers later commands of this job that " + strings.TrimSuffix("use "+strings.Join(programs, ", ")+" or ", "use  or ") + "only read"
 			}
-			answer := a.Approvals.Ask(ctx, approval.Request{Action: action, About: about, Question: ask, Reason: reason, Session: t.session})
+			request := approval.Request{Action: action, About: about, Question: ask, Reason: reason, Session: t.session}
+			if open {
+				request.Always = offer(missing)
+			}
+			answer := a.Approvals.Ask(ctx, request)
+			if answer == approval.Always && open {
+				a.allow(t.session, missing)
+				answer = approval.Yes
+			}
 			if answer != approval.Yes {
 				if in.Job != nil {
 					why := "You did not allow a step it needs."

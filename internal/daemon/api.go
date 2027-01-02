@@ -56,7 +56,7 @@ func addSessionRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 		}
 		approvals := []any{}
 		for _, q := range a.Approvals.Waiting() {
-			approvals = append(approvals, map[string]any{"id": q.ID, "session": q.Session, "about": q.About, "question": q.Question, "reason": q.Reason})
+			approvals = append(approvals, map[string]any{"id": q.ID, "session": q.Session, "about": q.About, "question": q.Question, "reason": q.Reason, "always": q.Always})
 		}
 		owner := a.Config.Owner
 		if owner == "Your Name" { // the default config
@@ -164,8 +164,8 @@ func addSessionRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 		if !readJSON(w, r, &in) {
 			return
 		}
-		if in.Answer != approval.Yes && in.Answer != approval.No && in.Answer != approval.Later {
-			http.Error(w, "answer must be yes, no or later", http.StatusBadRequest)
+		if in.Answer != approval.Always && in.Answer != approval.Yes && in.Answer != approval.No && in.Answer != approval.Later {
+			http.Error(w, "answer must be yes, no, later or always", http.StatusBadRequest)
 			return
 		}
 		if !a.Approvals.Resolve(r.PathValue("id"), in.Answer) {

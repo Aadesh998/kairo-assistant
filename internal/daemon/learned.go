@@ -46,7 +46,18 @@ func addLearnedRoutes(ctx context.Context, a *app.App, mux *http.ServeMux) {
 		for _, m := range list {
 			out = append(out, map[string]any{"id": m.ID, "kind": m.Kind, "text": m.Text})
 		}
+		for _, p := range a.Agent.Allowed() {
+			out = append(out, map[string]any{"kind": "allowed", "text": p})
+		}
 		writeJSON(w, out)
+	})
+	mux.HandleFunc("POST /api/disallow", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Program string }
+		if !readJSON(w, r, &in) {
+			return
+		}
+		a.Agent.Disallow(in.Program)
+		a.Events.Publish(chat.Event{Kind: "learned"})
 	})
 	mux.HandleFunc("PATCH /api/memories/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Text string }

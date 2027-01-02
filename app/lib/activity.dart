@@ -356,8 +356,24 @@ class LearnedPage extends StatelessWidget {
         ]),
         _list(context, 'About you', 'Nothing yet.', [
           for (final m in all)
-            if (m['kind'] != 'rule') m,
+            if (m['kind'] != 'rule' && m['kind'] != 'allowed') m,
         ]),
+        Section(
+          'Always allowed',
+          children: [
+            if (!all.any((m) => m['kind'] == 'allowed')) quiet(context, 'Programs you allow with "Always allow" appear here. They run without asking when you ask for something in a chat.'),
+            for (final m in all)
+              if (m['kind'] == 'allowed')
+                Line(
+                  lead: const SizedBox(),
+                  title: m['text'],
+                  trailing: TextButton(
+                    onPressed: () => attempt(() => model.api.call('POST', '/api/disallow', {'program': m['text']})),
+                    child: const Text('Ask again'),
+                  ),
+                ),
+          ],
+        ),
       ],
     );
   }
