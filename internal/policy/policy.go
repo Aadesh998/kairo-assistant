@@ -65,7 +65,8 @@ var neverPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`wget[^|]*\|\s*(ba)?sh`),
 	regexp.MustCompile(`\bchmod\s+-R\s+777\s+/`),
 	regexp.MustCompile(`\brm\s+-[a-zA-Z]*r`),
-	regexp.MustCompile(`\bgit\s+push\b.*(--force|\s-f\b)`),
+	// A push that overwrites or deletes what is on the server.
+	regexp.MustCompile(`\bgit\b.*\spush\b.*\s["']?(--(force|mirror|delete|prune)|-[a-zA-Z]*[fd]|\+|:)`),
 	regexp.MustCompile(`\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f)`),
 	regexp.MustCompile(`\b(kubectl|terraform|pulumi|helm|eksctl)\b`),
 	regexp.MustCompile(`\b(aws|gcloud|az|doctl|flyctl|vercel|netlify|wrangler)\s`),

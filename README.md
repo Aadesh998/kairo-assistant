@@ -294,9 +294,12 @@ Ask for example "check my build every 10 minutes". Kairo repeats the check by it
 #### Always allow
 When you ask for something in a chat, terminal commands that only look at things run without a question, including whether a website on this computer answers. For others the question has a third button:
 - **Always allow systemctl status**: this program runs without asking in every chat from now on.
-- **Allow python3 in this chat**: for programs that can do nearly anything (Python, `ssh`, `rm`, `curl`, `git push` and similar), in that chat, until Kairo restarts.
+- **Allow python3 in this chat**: for programs that can do nearly anything (Python, `ssh`, `rm`, `curl` and similar), in that chat, until Kairo restarts.
 
 **Learned → Always allowed** lists them; **Ask again** takes one back. The button is missing when Kairo cannot tell from the text what a command will touch. It never covers passwords, keys or blocked commands, and never what Kairo does by itself.
+
+#### Pushing code
+Ask in a chat, for example "commit this and push it". Kairo asks before every `git push`, also from the phone, and never pushes on its own or from a job. A push can put a website live when its hosting follows the branch. Coding workers still never push.
 
 A terminal command in a job asks once. Your yes covers the same programs for the rest of that job, and commands that only read. Commands that touch passwords or keys, write files with `>` or start other shells ask every time, and blocked commands stay blocked.
 
@@ -419,7 +422,7 @@ Skills are `SKILL.md` playbooks, the same format as Claude Code and ECC.
 ### Guardrails, in three layers
 1. **In code** (`internal/policy`). These checks run on every action and the AI can't talk its way past them:
    - **Protected paths** can never be read, listed, used in a command or handed to a worker: `~/.ssh`, `~/.aws`, `~/.kube`, `~/.gnupg`, browser data, Kairo's own keys, every `.env` / `.pem` / `.key` / credentials file, and anything in `guardrails.protected_paths`.
-   - **Always blocked:** `sudo`, `rm -r`, force push, `git reset --hard`, deploy and cloud tools (`kubectl`, `terraform`, `aws`, `gcloud`, `vercel`…), `ssh` / `scp` to servers, `npm publish`, `docker push`, `DROP` / `DELETE` / `TRUNCATE`, sending mail from the shell, `printenv`, `curl | sh`, shutdown.
+   - **Always blocked:** `sudo`, `rm -r`, a push that overwrites or deletes, `git reset --hard`, deploy and cloud tools (`kubectl`, `terraform`, `aws`, `gcloud`, `vercel`…), `ssh` / `scp` to servers, `npm publish`, `docker push`, `DROP` / `DELETE` / `TRUNCATE`, sending mail from the shell, `printenv`, `curl | sh`, shutdown.
    - **Asks you first:** every command except plain read-only ones, opening an app with arguments, and delegating to Claude Code. You see the whole command, and these are asked every time. When Kairo acts on its own schedule it also asks before typing into apps, joining meetings and creating calendar events; after enough approvals it learns to stop asking for those.
 2. **For every Claude Code / Codex task:** a rules block is appended. Stay in the folder, never touch secrets, never deploy, push or publish, nothing destructive, never send messages, stop and explain if the task needs any of that.
 3. **In Kairo's instructions:**

@@ -460,6 +460,14 @@ func (a *Agent) runTool(ctx context.Context, in Input, name string, input map[st
 		return fail("Blocked by Kairo's safety policy. Do not try this again.")
 	case policy.Ask:
 		critical := policy.Critical(name, input)
+		shell, _ := input["command"].(string)
+		pushes := name == "run_command" && policy.Pushes(shell)
+		if pushes && in.Autonomous {
+			a.Store.Log("blocked", detail)
+			a.step(t.session, "Blocked: "+detail)
+			a.command(t.session, name, about, input, "blocked")
+			return fail("Kairo pushes only when the owner asks for it in a chat. Do not try this again; tell the owner it is ready to push.")
+		}
 		// A yes inside a job covers the same programs for the rest of that job.
 		var programs []string
 		covers := false
@@ -467,12 +475,12 @@ func (a *Agent) runTool(ctx context.Context, in Input, name string, input map[st
 		// own never uses that: nobody is there to notice.
 		var missing []string
 		open := false
-		if command, _ := input["command"].(string); name == "run_command" && !policy.Secret(command) {
-			names, known := policy.Programs(command)
+		if name == "run_command" && !pushes && !policy.Secret(shell) {
+			names, known := policy.Programs(shell)
 			dir, _ := input["dir"].(string)
 			if in.Job != nil {
 				programs, covers = names, known
-			} else if !in.Autonomous && !mustAsk && known && policy.Open(command, dir) {
+			} else if !in.Autonomous && !mustAsk && known && policy.Open(shell, dir) {
 				open, missing = true, a.notAllowed(t.session, names)
 			}
 		}

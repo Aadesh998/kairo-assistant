@@ -36,6 +36,15 @@ func Lasting(name string) bool {
 	return !strings.Contains(name, "/") || strings.HasPrefix(name, "/") || strings.HasPrefix(name, "~/")
 }
 
+// Pushes reports a git push. It can put a website live, so every one needs its
+// own yes in a chat.
+func Pushes(command string) bool {
+	names, _ := Programs(command)
+	return slices.Contains(names, "git push") || gitPush.MatchString(command)
+}
+
+var gitPush = regexp.MustCompile(`\bgit\b[^;&|\n]*\spush\b`)
+
 var (
 	glob        = regexp.MustCompile(`[*?\[{]`)
 	sourceFiles = regexp.MustCompile(`^(~/)?[\w/.-]*\*\.(go|py|ts|tsx|js|jsx|dart|rs|java|kt|c|h|cpp|cs|rb|php|html|css|md|log)$`) // no secrets have these names

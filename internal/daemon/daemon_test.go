@@ -1002,6 +1002,16 @@ func TestAlwaysAllow(t *testing.T) {
 	if run("s1", "ls | uniq", chat) != 1 || run("s1", "ls | uniq", chat) != 1 {
 		t.Error("a program that was taken back, or allowed once, must ask again")
 	}
+	// Every push has its own question, and nothing pushes on its own.
+	answer = approval.Always
+	for _, c := range []string{"git push --dry-run", "git push --dry-run", "git -C /nowhere push"} {
+		if run("s1", c, chat) != 1 || asked[len(asked)-1].Always != "" {
+			t.Errorf("%q must ask every time", c)
+		}
+	}
+	if run("s1", "git push --dry-run", agent.Input{Autonomous: true}) != 0 {
+		t.Error("a push on its own must be blocked, not ask")
+	}
 	asks := len(asked)
 	run("s1", "sudo ls", chat)
 	if len(asked) != asks {
