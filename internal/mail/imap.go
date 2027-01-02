@@ -94,7 +94,8 @@ func (w *Watcher) session(ctx context.Context) error {
 		return err
 	}
 	defer c.Logout()
-	key := "mail.last_uid." + w.Config.Mailbox
+	inbox := w.Config.Address + "/" + w.Config.Mailbox // mail numbers are only unique within one account
+	key := "mail.last_uid." + inbox
 	last, _ := strconv.ParseUint(w.Store.Get(key), 10, 32)
 	if last == 0 {
 		last = uint64(status.UidNext) - 1
@@ -111,7 +112,7 @@ func (w *Watcher) session(ctx context.Context) error {
 			if uint64(e.UID) <= last {
 				continue
 			}
-			if err := w.Triage.Handle(ctx, w.Config.Mailbox, e); err != nil {
+			if err := w.Triage.Handle(ctx, inbox, e); err != nil {
 				return fmt.Errorf("a new mail is not rated yet, trying again: %w", err)
 			}
 			last = uint64(e.UID)
